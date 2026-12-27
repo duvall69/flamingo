@@ -26,6 +26,17 @@
 - Settings in the game: `F10` for the menu, `F9` for the frame rate (a small counter at the top, in the middle; press `F9` for more, or to hide it). There is also a Flamingo page in the pause menu.
 - Many picture corrections for Radeon cards: sun shadows, blood, light in water, glass, windows of distant buildings.
 
+## What Flamingo adds
+
+Flamingo grew from **VODKA** and from **CoinTosser's** native Direct3D 12 renderer. It brings the two together for Radeon cards, and adds:
+
+- **Picture corrections for Radeon in one place.** Sun shadows that followed the camera, stripes on glass, squares on water and blood, and flickering windows on distant buildings. Some corrections come from VODKA and other projects, others were made here. All of them are now made on your PC, from your own copy of the game.
+- **AMD Ray Regeneration in the native renderer**, with a separate switch for reflections, water, distant shadows and indirect light.
+- **Settings that fit your PC.** The launcher looks at the graphics card, processor and screen and proposes a complete set: resolution, textures, distances, crowds and frame generation. There are four profiles, from 8 GB to 20 GB and more, and the smaller ones keep a memory limit.
+- **"Prepare shaders" before the first game**, with progress, so that the work is not done while you play.
+- **New launcher, F10 menu and F9 counter**, plus a Flamingo page in the game's pause menu.
+- **Downloads only from the makers** (Microsoft, AMD, NVIDIA, Intel, SDL). No update checks and no links to other launchers.
+
 ## What you need
 
 | | |
