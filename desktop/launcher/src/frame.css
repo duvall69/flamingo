@@ -1,0 +1,162 @@
+/* The window: a rail of icons for the pages, and beside it one panel with the settings' pages, Play and what is open. */
+.app-frame {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto auto / 84px 288px minmax(0, 1fr);
+  background: none;
+  box-shadow: none;
+}
+/* The window itself is see-through: what shows are the rail and the panel with their round edges. Filling the screen it has a ground. */
+html, body { background: transparent; }
+.app-frame.is-maximized { background: color-mix(in srgb, var(--bg) 88%, var(--fg) 6%); }
+.app-frame::before {
+  content: '';
+  grid-area: 1 / 2 / 3 / 4;
+  margin: 9px 9px 9px 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 32px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg), var(--bg-elevated) 70%), var(--bg));
+  pointer-events: none;
+}
+:root[data-theme='flamingo-night'] .app-frame.is-maximized { background: color-mix(in srgb, var(--bg) 72%, #000); }
+.app-frame .titlebar { height: 32px; top: 18px; inset-inline: 372px 22px; }
+.app-frame > .canvas { grid-area: 1 / 3 / 3 / 4; min-height: 0; margin: 10px 10px 10px 0; padding-top: 34px; background: none; border-inline-start: 1px solid var(--border); border-end-end-radius: 31px; }
+.app-frame > .actionbar { grid-area: 2 / 2; }
+.app-frame > .update-banner { grid-area: 3 / 2 / 4 / 4; margin: 0 10px 10px 0; }
+
+.rail {
+  grid-area: 1 / 1 / 4 / 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: auto;
+  min-height: 0;
+  margin: 9px 11px 9px 9px;
+  padding: 14px 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 32px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bg), var(--bg-elevated) 70%), var(--bg));
+  overflow: hidden;
+}
+.rail .grow { flex: 1; min-height: 8px; }
+.rail .brand { margin: 0 0 12px; padding: 0 0 12px; border-bottom: 1px solid var(--border); }
+.rail .brand svg { display: block; width: 42px; height: 42px; pointer-events: none; }
+:root[data-theme='flamingo-night'] .beak { fill: #79626f; }
+.rail .nav { display: flex; flex-direction: column; align-items: center; gap: 5px; overflow: visible; }
+.rail .nv, .rail .mode .theme-chip {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+  box-shadow: none;
+  color: var(--fg);
+  transform: none;
+  cursor: pointer;
+}
+.rail .nv svg { width: 21px; height: 21px; }
+.rail .nv:hover, .rail .theme-chip:hover { background: var(--surface); }
+.rail .nv[aria-selected='true'] { background: var(--active); color: var(--accent); }
+.rail .badge { position: absolute; top: 1px; inset-inline-end: 0; }
+.rail .mode { display: grid; gap: 2px; padding: 0; background: none; }
+.rail .mode .theme-chip { width: 34px; height: 34px; color: var(--fg-muted); }
+.rail .mode .theme-chip svg { width: 18px; height: 18px; }
+.rail .mode .theme-chip[aria-pressed='true'] { background: var(--surface); color: var(--fg); }
+
+/* The glass: what is behind the window shows through, blurred by Windows, under a light edge and a soft shadow. */
+.app-frame { --pane: 0 2px 8px rgb(0 0 0 / 30%); --shine: inset 0 1px 0 rgb(255 255 255 / 22%), inset 0 0 22px rgb(255 255 255 / 4%); }
+.app-frame::before, .rail { box-shadow: var(--shine), var(--pane); }
+.app-frame.is-maximized { --pane: 0 0 #0000; }
+:root[data-theme='flamingo'] .app-frame { --pane: 0 2px 8px rgb(40 30 50 / 22%); --shine: inset 0 1px 0 rgb(255 255 255 / 90%), inset 0 0 22px rgb(255 255 255 / 30%); }
+:root[data-glass] .app-frame:not(.is-maximized)::before, :root[data-glass] .app-frame:not(.is-maximized) .rail {
+  border-color: color-mix(in srgb, var(--fg) 24%, transparent);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--bg-elevated) 66%, transparent), color-mix(in srgb, var(--bg) 78%, transparent));
+}
+
+/* the column */
+.side { grid-area: 1 / 2; display: flex; flex-direction: column; min-height: 0; margin: 10px 0 0 1px; padding: 22px 16px 0; }
+.side h2 { flex: none; margin: 0 12px 14px; padding-bottom: 16px; border-bottom: 1px solid var(--border); font: 700 23px/1.2 var(--font-sans); letter-spacing: -0.01em; }
+.side-tabs, .side-tabs .tab-track { display: flex; flex-direction: column; align-items: stretch; gap: 3px; margin: 0; min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+.side-tabs[hidden] { display: none; }
+.side-tabs .tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  height: 37px;
+  padding: 0 15px;
+  border: 0;
+  border-radius: 20px;
+  background: none;
+  color: var(--fg);
+  font: 500 15px/1 var(--font-sans);
+  text-align: start;
+  cursor: pointer;
+}
+.side-tabs .tab svg { width: 20px; height: 20px; flex: none; }
+.side-tabs .tab.more::after { content: '+'; margin-inline-start: auto; font: 300 20px/1 var(--font-sans); color: var(--fg-muted); }
+.side-tabs .tab:hover { background: var(--surface); }
+.side-tabs .tab[aria-selected='true'] { background: var(--accent); color: var(--accent-fg); font-weight: 650; }
+.side-tabs .tab.more[aria-selected='true']::after { content: '\2212'; color: inherit; }
+.side-tabs .parts { display: flex; flex: none; flex-direction: column; gap: 1px; margin: 4px 0 6px 25px; padding-inline-start: 14px; border-inline-start: 1px solid var(--accent); }
+.side-tabs .parts button { min-height: 28px; padding: 0 14px; border: 0; border-radius: 16px; background: none; color: var(--fg-muted); font: 500 14px/1.2 var(--font-sans); text-align: start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; cursor: pointer; }
+.side-tabs .parts button:hover { color: var(--fg); }
+.side-tabs .parts button.here { background: var(--surface); color: var(--fg); }
+
+/* what is going on, Play, and the shaders, below it */
+.actionbar { display: flex; flex-direction: column; align-items: stretch; gap: 8px; height: auto; min-height: 0; margin: 10px 0 10px 1px; padding: 0 16px 14px; border: 0; background: none; }
+.actionbar .foot-status, .actionbar .rail-update-btn { background: none; box-shadow: none; }
+.actionbar .foot-status { max-width: none; height: auto; padding: 4px 12px; }
+#rail-status-text { font: 600 14px/1.3 var(--font-sans); }
+#rail-status-detail { font: 500 12.500px/1.35 var(--font-sans); color: var(--fg-muted); }
+.actionbar .key-hints, .actionbar .rail-update-btn:disabled { display: none; }
+.actionbar .shader-progress { width: auto; margin: 0; padding: 0 12px; }
+.actionbar #play-after-label { margin: 0 !important; padding: 0 12px; }
+.actionbar .launch-group { display: flex; gap: 6px; margin: 0 !important; }
+#topbar-launch, #launch-more { height: 52px; border: 0; border-radius: 26px; }
+#topbar-launch { flex: 1; min-width: 0; font: 650 17px/1 var(--font-sans); font-stretch: 100%; text-transform: none; }
+#topbar-launch svg { width: 17px; height: 17px; }
+#topbar-launch > *, #launch-more svg { transform: none; }
+#launch-more { width: 52px; background: var(--active); color: var(--accent); }
+#launch-more svg { transform: rotate(180deg); }
+.launch-group:has(#launch-more:not([hidden])) .btn-launch { border-radius: 26px; }
+#prepare-only { width: 100%; height: 42px; border: 1px solid var(--border-strong); border-radius: 21px; background: none; font: 600 14.500px/1 var(--font-sans); }
+#prepare-only:hover:not(:disabled) { background: var(--surface); }
+#prepare-only svg { width: 16px; height: 16px; }
+#launch-menu { inset: auto auto 125px 100px; }
+/* what covers the window keeps to its round edge */
+.drawer-backdrop { inset: 9px; border-radius: 32px; }
+.palette-drawer { inset-block: 9px; inset-inline-end: 9px; height: auto; border-start-end-radius: 32px; border-end-end-radius: 32px; overflow: hidden; }
+
+/* one list */
+#settings-content .settings-group { max-width: 880px; }
+#settings-content .settings-group > .adv-section { padding: 0 0 14px; margin-bottom: 14px; border-bottom: 1px solid var(--border); }
+#settings-content .settings-group > .adv-section:last-child { border: 0; margin: 0; }
+#settings-content .adv-section-title { display: flex; justify-content: space-between; padding: 0 18px 7px; color: var(--fg); font-size: 15.500px; }
+.part-count { color: var(--fg-muted); font-weight: 500; }
+.pad-extras > summary { padding-inline: 18px; }
+#settings-content .setting-row { min-height: 40px; padding: 2px 18px; border-radius: 21px; }
+#settings-content .setting-label { font-size: 15px; }
+#settings-content :is(.picker, #row-resolution .picker, #row-gameDisplay .picker, #row-display_mode .picker, #row-prepareMode .picker, #row-gameLanguage .picker, #row-rrPreset .picker, #row-dlssPreset .picker) { width: 214px; height: 32px; }
+#settings-content .slider-input { width: 170px; }
+#settings-content .choice { font-size: 15px; }
+.settings-shell > .inspector { max-width: 880px; padding-inline: 18px; }
+.graphics-strip { max-width: 880px; padding-inline: 0; }
+
+@media (max-width: 1080px) {
+  .app-frame { grid-template-columns: 80px 236px minmax(0, 1fr); }
+  .app-frame .titlebar { inset-inline-start: 316px; }
+  .rail { margin-inline: 9px 8px; }
+  #settings-content .slider-input { width: 110px; }
+}
+@media (max-height: 760px) {
+  .side { padding-top: 14px; }
+  .side h2 { margin-bottom: 8px; padding-bottom: 10px; }
+  .side-tabs .tab { height: 34px; }
+  .side-tabs .parts button { min-height: 26px; }
+  #settings-content .setting-row { min-height: 34px; }
+}

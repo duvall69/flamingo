@@ -1,0 +1,162 @@
+/* Flamingo: a column of pages at the left, compact groups of settings beside it, and what is going on with Play below. */
+:root {
+  --font-sans: Archivo, 'Segoe UI', system-ui, sans-serif;
+  --sk: 0deg;
+  --slab: var(--accent);
+  --gutter: 28px;
+  --active: color-mix(in srgb, var(--accent) 19%, var(--bg-elevated));
+}
+:root[data-theme='flamingo-night'] { --active: color-mix(in srgb, var(--accent) 26%, var(--bg-elevated)); }
+
+/* a page's head */
+.tabs { height: 46px; padding-inline: var(--gutter); border: 0; }
+.screen-title { align-self: center; margin: 0; font: 700 21px/1.2 var(--font-sans); letter-spacing: -0.01em; }
+.tabs .search-wrap .input, .tabs .pf { border-radius: 16px; }
+.verdict h1, .page-head h1, #breadcrumb strong { font: 700 21px/1.3 var(--font-sans); font-stretch: 100%; }
+
+/* settings: as many columns as there is room for */
+.settings-scroll { padding: 10px var(--gutter) 14px; }
+#settings-content .settings-group > .flat-rows { break-inside: avoid; }
+#settings-content .settings-group > .adv-section { break-inside: avoid-column; padding-bottom: 14px; }
+#settings-content .settings-group > :is(.experimental-warning, .kb-toolbar, h2) { column-span: all; }
+#settings-content .adv-section-title { padding: 0 11px 5px; font: 700 14.5px/20px var(--font-sans); }
+#settings-content .setting-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  min-height: 32px;
+  padding: 2px 11px;
+  border-radius: 16px;
+}
+#settings-content .setting-row.focused { background: var(--bg-elevated); box-shadow: 0 1px 5px rgb(60 50 80 / 8%); }
+:root[data-theme='flamingo-night'] #settings-content .setting-row.focused { background: var(--surface); box-shadow: none; }
+#settings-content .setting-label { font: 500 14px/1.25 var(--font-sans); }
+#settings-content .setting-row.is-modified .setting-label::after { width: 5px; height: 5px; margin-inline-start: 6px; }
+#settings-content .picker { width: 146px; height: 28px; background: none; border-radius: 14px; }
+#settings-content :is(#row-resolution, #row-gameDisplay, #row-display_mode, #row-prepareMode, #row-gameLanguage) .picker { width: 168px; }
+.picker .step { width: 24px; border-radius: 12px; }
+.picker .step svg { width: 12px; height: 12px; }
+.pips { display: none; }
+.choice { padding: 0 2px; border-radius: 12px; font: 600 14px/1.2 var(--font-sans); }
+#settings-content .slider-input { width: 92px; }
+#settings-content :is(.slider-readout, .slider-value) { min-width: 44px; font: 600 14px/1 var(--font-sans); text-align: end; }
+.row-tag, .fit-badge { padding: 0 6px; border-radius: 8px; font-size: 11px; }
+.fit-badge { display: none; }
+#settings-content .setting-row.is-path-row { grid-template-columns: minmax(0, 1fr); }
+#settings-content :is(.btn, .input, .select-native, .sub-link, .dropdown-trigger, .kb-pill) { border-radius: 14px; font-size: 13.5px; }
+#settings-content .sub-link { height: 30px; }
+.segmented, .seg-btn { border-radius: 14px !important; transform: none !important; }
+.seg-btn > * { transform: none !important; }
+#settings-content .seg-btn { height: 28px; min-height: 0; padding: 0 9px; font: 600 13px/1 var(--font-sans); }
+#row-console .seg-btn[aria-checked='true'] { background: var(--active); color: var(--fg); }
+.pad-extras > summary { padding: 6px 11px; cursor: pointer; font: 700 14.5px/20px var(--font-sans); }
+
+/* what the chosen option does */
+.settings-shell > .inspector {
+  position: static;
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 24px;
+  align-items: center;
+  max-height: 124px;
+  min-height: 74px;
+  overflow: hidden auto;
+  margin: 0 var(--gutter);
+  padding: 10px 11px;
+  border-top: 1px solid var(--border);
+}
+.inspector > #vram-card, .inspector .costs { display: none; }
+.inspector > #row-info, .inspector > #row-info.card { padding: 0; margin: 0; border: 0; background: none; box-shadow: none; }
+.inspector #row-info h2 { margin: 0 0 2px; font: 700 14.5px/1.3 var(--font-sans); }
+.inspector #row-info p { margin: 0; font: 500 13.5px/1.4 var(--font-sans); color: var(--fg-muted); }
+.inspector #row-info p.reason { color: var(--warn); }
+.inspector #row-reset { margin-top: 6px; }
+.inspector .settings-tools { display: flex; align-items: center; gap: 6px; margin: 0; padding: 0; }
+.inspector .settings-tools .btn { width: auto; border-radius: 15px; }
+#inspector-notes { grid-column: 1 / -1; }
+#inspector-notes:empty { display: none; }
+
+.btn, .input, .select-native, .callout, .notice { border-radius: 16px; }
+.btn.primary, .btn.primary:hover { transform: none; }
+.action-menu { border-radius: 18px; }
+/* the first page */
+.home { padding: 6px var(--gutter) 0; }
+.home h1 { margin: 0; font: 700 27px/1.25 var(--font-sans); letter-spacing: -0.015em; }
+.home > p { margin: 4px 0 22px; color: var(--fg-muted); font: 500 15px/1.4 var(--font-sans); }
+.home-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+.home-card { display: grid; gap: 3px; padding: 16px 20px; border: 0; border-radius: 22px; background: var(--bg-elevated); box-shadow: 0 1px 6px rgb(60 50 80 / 7%); color: var(--fg); text-align: start; font: inherit; cursor: pointer; }
+:root[data-theme='flamingo-night'] .home-card { background: var(--panel); box-shadow: none; }
+.home-card:hover { background: var(--surface); }
+.home-card span { color: var(--fg-muted); font: 500 13.5px/1.4 var(--font-sans); }
+.home-card strong { font: 600 16px/1.35 var(--font-sans); overflow-wrap: anywhere; }
+
+
+/* while it opens */
+.boot-splash.is-leaving { opacity: 0; pointer-events: none; transition: opacity 160ms ease-out; }
+@media (prefers-reduced-motion: no-preference) {
+  .boot-splash.is-playing .boot-splash-mark { animation: rise 460ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .boot-splash.is-playing .boot-splash-word { animation: rise 320ms 120ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+}
+
+/* controls, over the older sheets */
+.switch { height: 28px; }
+.switch-track { width: 38px; height: 22px; background: var(--border-strong); }
+.switch-track::after { top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; background: #fff; }
+.switch input:checked + .switch-track { background: var(--accent); }
+.switch input:checked + .switch-track::after { transform: translateX(calc(var(--inline-sign) * 16px)); background: #fff; }
+#settings-content .slider-input::-webkit-slider-runnable-track { height: 4px; }
+#settings-content .slider-input::-webkit-slider-thumb { width: 14px; height: 14px; margin-top: -5px; background: var(--accent); }
+#settings-content .setting-label { overflow-wrap: normal; }
+#row-console { grid-template-columns: minmax(0, 1fr) !important; margin-bottom: 14px; }
+#row-console .segmented { width: 100%; }
+#row-console .seg-btn { flex: 1; }
+
+/* every option on one line */
+#settings-content .setting-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#settings-content .setting-row { height: 34px; }
+#settings-content .setting-row:is(.is-path-row, #row-console), #settings-content .setting-row:has(.setting-desc, .callout, .input, .quick-hint) { height: auto; }
+#settings-content .setting-label-row { flex-wrap: nowrap; min-width: 0; }
+#settings-content .row-tag { display: none; }
+#settings-content .revert-btn { display: none; }
+#settings-content .adv-section-title { color: var(--accent); }
+#row-console .setting-control-cell, #row-console .console-choice { width: 100%; justify-content: stretch; }
+#row-console .setting-info { display: none; }
+#settings-content .setting-row .input:not(.mono-path) { max-width: 92px; }
+#settings-content .is-path-row .input { max-width: none; }
+#settings-content [data-row-key="desktopShortcut"] .btn { padding: 0 11px; }
+#settings-content :is(.setting-info, .setting-label) { min-width: 0; }
+#settings-content .setting-info > .setting-label { display: block; }
+#settings-content .setting-row.is-path-row { padding-block: 5px; }
+#settings-content .setting-row.is-path-row .input { max-width: none; }
+#settings-content .is-path-row :is(.path-actions, .setting-path-control) { flex-wrap: nowrap; }
+#settings-content .is-path-row .btn { padding-inline: 10px; }
+#settings-content .path-input-group { flex-wrap: nowrap; }
+#settings-content .path-input-group .input { max-width: none; flex: 1; }
+#settings-content .path-input-group .btn { padding-inline: 10px; }
+#settings-content [data-path-row="cacheDir"] .path-input-group { flex-wrap: wrap; }
+
+/* the ready-made mixes, and whether they fit the card */
+.graphics-strip { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: start; margin-bottom: 14px; padding-inline: 11px 0; }
+.graphics-strip:not(:has(> :not([hidden]))) { display: none; }
+.presets-line { display: flex; align-items: center; gap: 12px; }
+.presets-line .segmented { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); gap: 8px; padding: 0; background: none; border: 0; }
+.presets-line .seg-btn { position: relative; display: grid; align-content: center; justify-items: start; gap: 3px; height: auto; min-height: 66px; padding: 9px 14px; border: 0; border-radius: 16px !important; background: var(--surface); text-align: start; font: 600 14px/1.2 var(--font-sans); }
+.presets-line .seg-btn small { font: 500 12px/1.2 var(--font-sans); color: var(--fg-muted); white-space: normal; text-align: start; }
+.presets-line .seg-btn[aria-checked='true'] { background: var(--accent); color: var(--accent-fg); }
+.presets-line .seg-btn[aria-checked='true'] small { color: inherit; opacity: .82; }
+.presets-line .seg-btn .best { position: absolute; top: 12px; inset-inline-end: 12px; }
+.presets-line .best { display: inline-block; vertical-align: 1px; width: 7px; height: 7px; margin-inline-start: 7px; border-radius: 50%; background: var(--ok); }
+.graphics-strip .verdict { display: block; margin: 7px 0 0 6px; color: var(--fg-muted); font: 500 13.5px/1.4 var(--font-sans); }
+.graphics-strip .fit-meter { margin: 0; padding: 4px 0; border: 0; background: none; box-shadow: none; }
+#settings-content :is(#row-rrPreset, #row-dlssPreset) .picker { width: 150px; }
+
+/* what was found in this PC, and the settings for it */
+.pc-advice { margin: 0 0 12px; padding: 11px 16px 12px; border-radius: 14px; background: var(--raise); }
+.pc-advice > div { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.pc-advice b { font: 700 14.5px/1.4 var(--font-sans); }
+.pc-advice em { font: 600 13px/1.4 var(--font-sans); color: var(--fg-muted); }
+.pc-advice dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 22px; margin: 7px 0 0; }
+.pc-advice dt { font: 600 13px/1.5 var(--font-sans); }
+.pc-advice dt bdi { font-weight: 500; color: var(--fg-muted); }
+.pc-advice dd { margin: 0; font: 500 12.5px/1.45 var(--font-sans); color: var(--fg-muted); }
