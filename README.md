@@ -3,8 +3,8 @@
 <p align="center">Makes a Windows program out of <b>your own copy</b> of the game (Xbox Series build 1.0.2.1) and draws it with native Direct3D 12.</p>
 
 > [!IMPORTANT]
-> ## AMD Radeon only
-> Flamingo is made for **AMD Radeon** graphics cards and was tested and tuned on one of them, an RX 9060 XT 16 GB. **NVIDIA and Intel graphics cards are not supported:** nobody has run Flamingo on one.
+> ## Made for AMD Radeon
+> Flamingo was made, tested and tuned on an **AMD Radeon** graphics card, an RX 9060 XT 16 GB. **It has not been tested on NVIDIA or Intel graphics cards,** so there is no guarantee that it works the same way there, or at all.
 
 > **No support.** This is published as it is. There is no help desk and no chat server. New versions may come, but none is promised.
 >
@@ -21,7 +21,7 @@
 ## What it does
 
 - Rebuilds the game's program and all of its graphics programs for *your* card, on *your* PC, from *your* copy. After that nothing is translated while you play.
-- FSR upscaling, FSR frame generation (2x) and FSR Ray Regeneration for Radeon RX 9000. (The code for DLSS, Ray Reconstruction and Reflex came with the project it grew from. It is untested and not supported.)
+- FSR upscaling, FSR frame generation (2x) and FSR Ray Regeneration for Radeon RX 9000. The code for DLSS, Ray Reconstruction and Reflex on GeForce is there too, untested.
 - A launcher that looks at your graphics card, processor and screen and proposes a complete set of settings.
 - Settings in the game: `F10` for the menu, `F9` for the frame rate (a small counter at the top, in the middle; press `F9` for more, or to hide it). There is also a Flamingo page in the pause menu.
 - Many picture corrections for Radeon cards: sun shadows, blood, light in water, glass, windows of distant buildings.
@@ -32,7 +32,7 @@
 |---|---|
 | Game | Your own legally obtained copy, Xbox Series build 1.0.2.1. Another build is refused. |
 | Windows | 11, 24H2 or newer |
-| Graphics card | **AMD only:** Radeon RX 7000 or newer with 8 GB. Only an RX 9060 XT 16 GB has been tested. |
+| Graphics card | **Made for AMD:** Radeon RX 7000 or newer with 8 GB. Only an RX 9060 XT 16 GB has been tested. NVIDIA and Intel: not tested, no guarantee. |
 | Motherboard | *Resizable BAR* (also called *Smart Access Memory*) switched on in the BIOS |
 | Processor | One with AVX2: any Ryzen, or Intel from 2013 on |
 | Memory | 16 GB, better 32 GB |
