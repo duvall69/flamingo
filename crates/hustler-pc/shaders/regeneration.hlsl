@@ -429,6 +429,24 @@ void before(uint3 id : SV_DispatchThreadID) {
     out0[id.xy] = float4(c, 1.0);
 }
 
+#if WATER
+// How far apart on the water (metres) a pixel and the one above or below it are: the nearer of the
+// two, for the other can be behind a wave.
+float apart(int2 pixel) {
+    float3 here = linear_depth(pixel) * toward(((float2)pixel + 0.5) / (float2)size);
+    float least = 1e6;
+    for (int y = -1; y <= 1; y += 2) {
+        int2 q = pixel + int2(0, y);
+        if (q.y < 0 || q.y >= (int)size.y || !reflects(q)) {
+            continue;
+        }
+        float3 there = linear_depth(q) * toward(((float2)q + 0.5) / (float2)size);
+        least = min(least, length(there - here));
+    }
+    return least > 1e5 ? 0.0 : least;
+}
+#endif
+
 // The denoiser's light `c` held to what the title's own result (t7) shows. The denoiser filters over
 // a surface as if it were smooth: where a road's or a wave's bumps turn the reflection by more than
 // its roughness spreads it, that draws the picture in it out of shape, and with little roughness
@@ -465,7 +483,11 @@ float3 held(uint2 pixel, float3 c) {
     // The angle between the two, against that of the lobe. Eight bits' worth of a turn is none.
     float turn = max(sqrt(2.0 * bumps) - 0.002, 0.0) / spread_by;
     float trust = saturate(1.5 - turn);
-#if !WATER
+#if WATER
+    // Far off, whole waves lie between a pixel and the next: neither the normals around it nor its
+    // roughness tell of them, and the denoiser would draw the picture in them flat.
+    trust *= 1.0 - smoothstep(0.1, 0.5, apart((int2)pixel));
+#else
     trust *= smoothstep(0.06, 0.18, roughness);
 #endif
     return lerp(own, clamp(c, low, high), trust);

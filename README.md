@@ -18,6 +18,15 @@
 
 </details>
 
+## Download
+
+Both are on the [releases page](https://github.com/duvall69/flamingo/releases/latest):
+
+| File | For whom |
+|---|---|
+| `Flamingo-1.0.1-win64.zip` | **New here:** the complete Flamingo. Go on with [Installing](#installing-step-by-step). |
+| `Flamingo-1.0.1-Update.exe` | **You already have 1.0.0:** only the update. See [Updating](#updating). |
+
 ## What it does
 
 - Rebuilds the game's program and all of its graphics programs for *your* card, on *your* PC, from *your* copy. After that nothing is translated while you play.
@@ -35,7 +44,7 @@ Flamingo grew from **VODKA** and from **CoinTosser's** native Direct3D 12 render
 - **Settings that fit your PC.** The launcher looks at the graphics card, processor and screen and proposes a complete set: resolution, textures, distances, crowds and frame generation. There are four profiles, from 8 GB to 20 GB and more, and the smaller ones keep a memory limit.
 - **"Prepare shaders" before the first game**, with progress, so that the work is not done while you play.
 - **New launcher, F10 menu and F9 counter**, plus a Flamingo page in the game's pause menu.
-- **Downloads only from the makers** (Microsoft, AMD, NVIDIA, Intel, SDL). No update checks and no links to other launchers.
+- **Downloads only from the makers** (Microsoft, AMD, NVIDIA, SDL). No update checks and no links to other launchers.
 
 ## What you need
 
@@ -71,6 +80,14 @@ Flamingo grew from **VODKA** and from **CoinTosser's** native Direct3D 12 render
 | Low frame rate | See [what costs frames](docs/PERFORMANCE.md). |
 
 To remove Flamingo, delete its folder. Your saves are in `data` inside it: copy that first if you want them.
+
+## Updating
+
+1. Close the game and the launcher.
+2. Open `Flamingo-1.0.1-Update.exe`. If it lies in the Flamingo folder it finds it by itself; otherwise it asks where that folder is.
+3. Say *Yes*. It takes a few seconds.
+
+Settings, saves, profiles and prepared shaders stay as they are. The old programs are kept in the folder `before-1.0.1`; to go back, copy them over the new ones. The updater downloads nothing. Windows may say it does not know it, because it is not signed.
 
 ## How fast it is
 

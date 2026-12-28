@@ -12,7 +12,7 @@ Its libraries are in `vendor`, so nothing is fetched.
 
 ```
 set RUSTFLAGS=-C target-cpu=x86-64-v3
-cargo build --release --locked --offline -p hustler-game -p hustler-shadermaker -p hustler-starter
+cargo build --release --locked --offline -p hustler-game -p hustler-shadermaker -p hustler-starter -p flamingo-updater
 ```
 
 ## The launcher
@@ -45,6 +45,12 @@ Flamingo\
     flamingo-tool.exe        target\release
     flamingo-shaders.exe     target\release
   licenses\                  LICENSE, CREDITS.md, THIRD-PARTY-LICENSES.txt
+```
+
+The updater (its icon, `apps/updater/icon.res`, is the launcher's through `rc`) is `target\release\Flamingo-Update.exe` with that folder behind it, but without `flamingo-portable.txt`:
+
+```
+Flamingo-Update.exe --pack FOLDER Flamingo-1.0.1-Update.exe
 ```
 
 Everything else is made or fetched on the player's PC. Never pass on a folder that has been used: it then holds programs made from a copy of the game.

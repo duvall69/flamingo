@@ -2145,6 +2145,56 @@ mod tests {
         assert_eq!(gpu.complaints(), Vec::<String>::new());
     }
 
+    /// The engine empties three buffers with one dispatch that is as long as the longest, and counts on the card to drop what lies behind the end of the
+    /// others. A box's indices lie 120 bytes behind one of them.
+    #[test]
+    fn nothing_is_written_behind_the_end_of_a_view() {
+        const WRITES: &str = "RWBuffer<uint> o : register(u0);
+            [RootSignature(\"DescriptorTable(UAV(u0))\")] [numthreads(64, 1, 1)] void main(uint i : SV_DispatchThreadID) { o[i] = 0; }";
+        let (Some(gpu), Some(code)) = (Gpu::get(), crate::render::pipelines::tests::compiled("cs_6_6", WRITES)) else { return };
+        let space = Arc::new(Space::new(&gpu.device).expect("space"));
+        let textures = Arc::new(Textures::new(&gpu.device).expect("textures"));
+        let tables = Arc::new(Mapped::new(&gpu.device, WORDS + 65536).expect("tables"));
+        let v = Views::new(&gpu.device, space.clone(), textures, tables, Files::new(&gpu.device).expect("the books")).expect("views");
+        // SAFETY: a program of ours with its own signature.
+        let signature: ID3D12RootSignature = unsafe { gpu.device.CreateRootSignature(0, &code) }.expect("a signature");
+        let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+            pRootSignature: std::mem::ManuallyDrop::new(Some(signature.clone())),
+            CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+            ..Default::default()
+        };
+        // SAFETY: as above.
+        let state: ID3D12PipelineState = unsafe { gpu.device.CreateComputePipelineState(&desc) }.expect("a pipeline");
+        let mut wrong = Vec::new();
+        for (address, count) in [(0xd_61f0_f700u64, 0x3e0eu32), (0xd_61f0_f700, 0x3e00), (0xd_61f0_f700, 0x3e01), (0xd_61f0_f7a0, 0x3e0e), (0xd_61f1_0000, 64), (0xd_61f1_0000, 1)] {
+            let len = 4 * u64::from(count);
+            space.hold(address, len + 65536).expect("held");
+            let full = vec![0xff; len as usize + 65536];
+            // SAFETY: memory of the test's.
+            unsafe { space.write(address, full.as_ptr(), full.len() as u64) }.expect("written");
+            // (The words the engine writes for it.)
+            let view = decode::buffer(&[42, decode::BUFFER, 0, 0, count, 0, 0, 0, 0, 0], true, address).expect("a view");
+            assert!(v.buffer(40, &view));
+            // SAFETY: heaps, views and memory that live until the list has run.
+            gpu.run(|l| unsafe {
+                l.SetDescriptorHeaps(&v.heaps());
+                l.SetComputeRootSignature(&signature);
+                l.SetPipelineState(&state);
+                l.SetComputeRootDescriptorTable(0, v.card(40));
+                l.Dispatch(7943, 1, 1);
+            });
+            let (buffer, at) = space.place(address).expect("memory");
+            let now = gpu.read_buffer(buffer, at, full.len() as u64);
+            let written = now.iter().rposition(|b| *b == 0).map_or(0, |last| last as u64 + 1);
+            println!("at {address:#x}: {len:#x} bytes long, written {written:#x}, {} too many", written as i64 - len as i64);
+            if written != len {
+                wrong.push((address, count, written));
+            }
+            space.let_go(address, len + 65536);
+        }
+        assert_eq!(wrong, Vec::new(), "address, texels, bytes written");
+    }
+
     /// Corners' positions begin on any four bytes of the game's buffers. A program reads two of them through each view.
     #[test]
     fn three_floats_are_read_wherever_they_begin() {

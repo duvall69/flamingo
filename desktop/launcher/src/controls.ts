@@ -926,7 +926,6 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'off', label: 'Game Default (TAAU)' },
     { value: 'dlss', label: 'DLSS' },
     { value: 'fsr', label: 'FSR' },
-    { value: 'xess', label: 'XeSS' },
   ],
   neural_rendering_scale: [
     { value: 'default', label: '100%', matches: ['default', '100%'] },
@@ -1023,7 +1022,6 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'default', label: 'Auto' },
     { value: 'dlss', label: 'DLSS' },
     { value: 'fsr', label: 'FSR' },
-    { value: 'xess', label: 'XeSS' },
   ],
   reflex: [
     { value: 'default', label: 'Auto' },
@@ -1088,7 +1086,6 @@ export const runtimeHighlights: Record<string, string> = {
   'dlss-latewarp': 'RTX Reflex 2 Frame Warp',
   'dlss-int8': 'RTX 20/30 INT8 Acceleration',
   fsr: 'Universal FSR',
-  xess: 'Intel XeSS SR + FG',
   streamline: 'DLSS Frame Gen + Reflex',
   mfg: 'RTX 20/30/40 DLSS FG Unlocker',
 }

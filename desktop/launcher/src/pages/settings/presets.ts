@@ -29,10 +29,8 @@ function renderDlssRuntimeCallouts(): string {
   const dlssAvailable = isNvidiaGpu() && !getFieldDimState('ray_reconstruction').disabled
   const fg = settingValue('frame_generation')
   const fgActive = fg !== 'default' && fg !== 'off'
-  const wantsXess = settingValue('upscaler') === 'xess' || (fgActive && settingValue('frame_generator') === 'xess')
   const features = [
     { enabled: isNvidiaGpu() && ['default', 'dlss'].includes(settingValue('upscaler')), id: 'dlss', label: 'DLSS' },
-    { enabled: wantsXess, id: 'xess', label: 'Intel XeSS 3.0.2' },
     { enabled: dlssAvailable && settingValue('ray_reconstruction') === 'on', id: 'dlss-rr', label: t('DLSS Ray Reconstruction') },
   ]
   const unavailable = !state.config.paths.larpExe

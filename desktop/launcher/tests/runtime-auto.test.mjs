@@ -137,7 +137,7 @@ test('a saved Frame Warp preference only schedules Latewarp for compatible setti
   Object.assign(s.values, { frame_warp: 'on', upscaler: 'off' })
   assert.deepEqual(s.ids('startup'), [])
   assert.ok(s.selectedRuntimes().optional.some(pkg => pkg.id === 'dlss-latewarp'))
-  for (const alternate of ['fsr', 'xess']) {
+  for (const alternate of ['fsr']) {
     Object.assign(s.values, { upscaler: alternate, frame_generator: alternate, frame_generation: '2x' })
     assert.deepEqual(s.ids('play'), [])
     for (const rate of ['default', 'off']) {

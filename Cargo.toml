@@ -10,6 +10,7 @@ members = [
     "apps/packtool",
     "apps/shadermaker",
     "apps/starter",
+    "apps/updater",
     "crates/bbc-mods",
     "crates/fidelity-shader",
     "crates/hustler-*",

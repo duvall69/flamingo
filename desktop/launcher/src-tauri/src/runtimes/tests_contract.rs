@@ -17,12 +17,6 @@ fn windows_catalog_is_ordered_and_lookup_accepts_only_exact_package_ids() {
           amd_fidelityfx_denoiser_dx12.dll",
         ),
         (
-            "xess",
-            "xess",
-            "pinned",
-            "libxess.dll libxess_fg.dll libxell.dll LICENSE.txt",
-        ),
-        (
             "streamline",
             "streamline",
             "pinned",
@@ -83,7 +77,6 @@ fn downloads_come_only_from_their_makers() {
                 "https://github.com/NVIDIA/DLSS/",
                 "https://github.com/NVIDIA-RTX/Streamline/",
                 "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/",
-                "https://github.com/intel/xess/",
             ]
             .iter()
             .any(|maker| url.starts_with(maker)),

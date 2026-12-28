@@ -13,7 +13,9 @@ const TEXELS: u64 = 1 << 27;
 /// t255: the view's texels are whole numbers, with a sign.
 const INTEGER: u32 = 1 << 31;
 const SIGNED: u32 = 1 << 30;
-/// Bytes a typed view shows past its last element, as on the console (whose buffers end on whole pages; the sky's tile lists read there).
+/// Bytes a typed view to read shows past its last element (the sky's tile lists read there). One to write ends where the title says: the engine
+/// empties the lights' grid with one dispatch for three buffers and counts on the card to drop what lies behind the shorter ones. Its other buffers
+/// follow at once in the same memory; a box's indices, written once, were lost that way, and with them every lamp drawn with that box.
 const SLACK: u64 = 4096;
 
 /// Bytes of a texel, for the formats buffers are read in (0: none of them).
@@ -143,10 +145,11 @@ pub(crate) struct BufferView {
 }
 
 impl BufferView {
-    /// The bytes of them that are the title's view (a typed one shows some more).
+    /// The bytes of them that are the title's view (a typed one to read shows some more).
     pub(crate) fn own_bytes(&self) -> u64 {
         match self.form {
             Form::Raw => self.bytes(),
+            Form::Typed { .. } if self.unordered => self.bytes(),
             Form::Typed { texel, .. } => self.bytes().saturating_sub(SLACK / u64::from(texel) * u64::from(texel)).max(u64::from(texel)),
         }
     }
@@ -225,7 +228,7 @@ pub(crate) fn buffer(words: &[u32; 10], unordered: bool, memory: u64) -> Result<
         unordered,
         form: Form::Typed { format, texel },
         address: start,
-        count: (count + SLACK / u64::from(texel)).min(TEXELS) as u32,
+        count: (count + if unordered { 0 } else { SLACK / u64::from(texel) }).min(TEXELS) as u32,
         shift: 0,
         stride: texel | number_kind(format),
     })
@@ -335,7 +338,10 @@ mod tests {
     fn a_typed_view_keeps_its_format_and_says_what_its_numbers_are() {
         let v = buffer(&srv(42, 2, 100, 0, 0), false, 0x1000).unwrap();
         assert_eq!((v.form, v.address, v.stride), (Form::Typed { format: 42, texel: 4 }, 0x1008, 4 | INTEGER));
-        assert_eq!(v.count, 100 + 1024);
+        assert_eq!((v.count, v.own_bytes()), (100 + 1024, 400));
+        // One to write ends where the title says.
+        let v = buffer(&uav(42, 2, 100, 0, 0), true, 0x1000).unwrap();
+        assert_eq!((v.address, v.count, v.own_bytes()), (0x1008, 100, 400));
         let v = buffer(&srv(59, 0, 1, 0, 0), false, 0x1000).unwrap();
         assert_eq!((v.form, v.stride), (Form::Typed { format: 59, texel: 2 }, 2 | INTEGER | SIGNED));
         // Typeless texels of 32-bit channels are read as decimals (the bits are the same).

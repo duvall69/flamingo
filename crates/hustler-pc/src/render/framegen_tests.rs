@@ -166,3 +166,124 @@ fn fsr_puts_a_picture_half_way_between_two() {
     let made = framegen::line().unwrap();
     assert!(made.contains(&format!("{} pictures made", frames - 1)), "{made}");
 }
+
+/// Depth and stencil in a rectangle, or everywhere, of a texture that is at home.
+unsafe fn clear_depth(device: &ID3D12Device, list: &ID3D12GraphicsCommandList7, tex: &Tex, depth: f32, stencil: u8, rect: Option<RECT>) {
+    unsafe {
+        let heap: ID3D12DescriptorHeap =
+            device.CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC { Type: D3D12_DESCRIPTOR_HEAP_TYPE_DSV, NumDescriptors: 1, ..Default::default() }).unwrap();
+        let at = heap.GetCPUDescriptorHandleForHeapStart();
+        let desc = D3D12_DEPTH_STENCIL_VIEW_DESC { Format: DXGI_FORMAT_D32_FLOAT_S8X24_UINT, ViewDimension: D3D12_DSV_DIMENSION_TEXTURE2D, ..Default::default() };
+        device.CreateDepthStencilView(&tex.resource, Some(&desc), at);
+        framegen::turn(list, &tex.resource, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        let rects: Vec<RECT> = rect.into_iter().collect();
+        list.ClearDepthStencilView(at, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, depth, stencil, Some(&rects));
+        framegen::turn(list, &tex.resource, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COMMON);
+    }
+}
+
+/// A chase camera: the car stays where it is on the screen and the road streams under it. FSR 3.1 drags the car's colour over the road beside it
+/// ([`crate::render::fgcar`]); with `LARP_FG_CAR_FIX=0` this says how much.
+#[test]
+#[ignore = "shows a window, and wants LARP_FSR_PATH and LARP_FSR_FG_VERSION=3.1"]
+fn a_still_car_leaves_no_colour_on_the_road() {
+    use crate::render::fsrfg;
+    crate::upscaler::ffx::prepare().unwrap();
+    card::make().unwrap();
+    fsrfg::whose(Some(2.0));
+    fsrfg::generate(Some(1.0));
+    assert!(fsrfg::on() && framegen::on());
+    let c = card::get().unwrap();
+    let gpu = Gpu { device: c.device.clone(), queue: c.graphics.clone() };
+    let textures = Arc::new(Textures::new(&gpu.device).unwrap());
+    let screen = Screen::new(&gpu.device, gpu.queue.clone(), textures.clone(), Box::new(Never), seen, |_| Vec::new()).unwrap();
+    let (size, render) = ([1920u32, 1080], [1280u32, 720]);
+    let shape = |[w, h]: [u32; 2], format, flags| [3, 0, 0, 0, w, 0, h, 1 | 1 << 16, format, 1, 0, 0, flags, 0u32];
+    let (scene, over) = (0x100usize, 0x200usize);
+    let picture = textures.of(scene, &shape(size, 28, 5)).unwrap();
+    let interface = textures.of(over, &shape(size, 28, 5)).unwrap();
+    let depth = textures.of(0x300, &shape(render, 19, 2)).unwrap();
+    let motion = textures.of(0x400, &shape(render, 34, 5)).unwrap();
+    let (car, step) = (RECT { left: 780, top: 660, right: 1140, bottom: 900 }, std::env::var("PASSO").ok().and_then(|v| v.parse().ok()).unwrap_or(24i32));
+    // What the engine marks and moves as the car ends above its lower edge, and its shadow is the road's: both stay with the car all the same.
+    let (edge, shadow) = (RECT { top: 900, bottom: 912, ..car }, RECT { top: 912, bottom: 936, ..car });
+    let small = |r: RECT| RECT { left: r.left * 2 / 3, top: r.top * 2 / 3, right: r.right * 2 / 3, bottom: r.bottom * 2 / 3 };
+    let frames = 60u64;
+    for n in 1..=frames {
+        let mut copies = None;
+        gpu.run(|list| unsafe {
+            clear(&gpu.device, list, &picture, 28, [0.25, 0.25, 0.25, 1.0], None);
+            // (Marks on the road, all different, so that each has one place to be found at.)
+            for k in -40..12i32 {
+                let y = k * 90 + n as i32 * step;
+                if y + 40 > 0 && y < 1080 {
+                    let shade = 0.35 + 0.05 * (k.rem_euclid(9)) as f32;
+                    let left = 200 + 37 * k.rem_euclid(5);
+                    clear(&gpu.device, list, &picture, 28, [shade, shade, shade, 1.0], Some(RECT { left, top: y.max(0), right: 1700 - left / 2, bottom: (y + 40).min(1080) }));
+                }
+            }
+            clear(&gpu.device, list, &picture, 28, [0.02, 0.02, 0.02, 1.0], Some(shadow));
+            clear(&gpu.device, list, &picture, 28, [0.9, 0.05, 0.05, 1.0], Some(edge));
+            clear(&gpu.device, list, &picture, 28, [0.9, 0.05, 0.05, 1.0], Some(car));
+            clear(&gpu.device, list, &interface, 28, [0.0; 4], None);
+            clear(&gpu.device, list, &motion, 34, [0.0, -step as f32 / 1.5, 0.0, 0.0], None);
+            clear(&gpu.device, list, &motion, 34, [0.0; 4], Some(small(car)));
+            clear_depth(&gpu.device, list, &depth, 0.004, 0, None);
+            clear_depth(&gpu.device, list, &depth, 0.02, 0x42, Some(small(car)));
+            copies = Some(framegen::copies(list, &depth.resource, &motion.resource).unwrap());
+        });
+        let said = framegen::Said {
+            render,
+            motion_size: render,
+            motion_scale: [1.0, 1.0],
+            jitter: [0.0; 2],
+            reset: n == 1,
+            planes: [1000.0, 0.1],
+            fov: 1.0,
+            depth_inverted: true,
+            motion_jittered: false,
+        };
+        framegen::recorded_standing(n, copies.unwrap(), said);
+        framegen::went(n);
+        let planes = [plane(&scene, 0), plane(&over, 0)];
+        // SAFETY: pictures of the test's, there for the call.
+        unsafe { screen.show(2, planes.as_ptr()) };
+        std::thread::sleep(Duration::from_millis(12));
+    }
+    shown(&screen);
+    // SAFETY: a plain query.
+    unsafe { gpu.device.GetDeviceRemovedReason() }.unwrap();
+    let two = finished(&gpu, &screen, 2);
+    let red = |p: [i32; 3]| p[0] - p[1].max(p[2]);
+    // What is wrong of the road within 150 pixels of the car, against the picture half way as it should be.
+    let road = |x: i32, y: i32, back: i32| {
+        let at = y - (frames as i32 * step - back);
+        let k = at.div_euclid(90);
+        let left = 200 + 37 * k.rem_euclid(5);
+        let on = at.rem_euclid(90) < 40 && x >= left && x < 1700 - left / 2;
+        if on { ((0.35 + 0.05 * k.rem_euclid(9) as f32) * 255.0) as i32 } else { 64 }
+    };
+    // (Far from the car, by how much of the step the road lies behind the newest picture.)
+    let phase = (-8..=14).map(|e| e * step / 8).min_by_key(|&back| (0..1080).filter(|&y| (eight(at(&two[0], 600, y as u32))[1] - road(600, y, back)).abs() > 24).count());
+    println!("the road is {phase:?} of {step} behind");
+    // Places where the picture is not as it should be: of the car's lower edge and shadow, and of the road round them.
+    let holds = |r: RECT, x: i32, y: i32, by: i32| x >= r.left - by && x < r.right + by && y >= r.top - by && y < r.bottom + by;
+    let far = |c: [i32; 3], of: [i32; 3]| c.iter().zip(of).any(|(a, b)| (a - b).abs() > 32);
+    let (mut under, mut smeared, mut wrong) = (0, 0, 0);
+    for y in car.top - 150..1080.min(shadow.bottom + 100) {
+        for x in car.left - 150..car.right + 150 {
+            let c = eight(at(&two[0], x as u32, y as u32));
+            let it = [(edge, [230, 13, 13]), (shadow, [5; 3])].into_iter().find(|(r, _)| holds(*r, x, y, -2));
+            if let Some((_, of)) = it {
+                under += i32::from(far(c, of));
+            } else if ![car, edge, shadow].iter().any(|r| holds(*r, x, y, 3)) {
+                smeared += i32::from(red(c) > 24);
+                wrong += i32::from(far(c, [road(x, y, step / 2); 3]));
+            }
+        }
+    }
+    println!("{:?}; wrong under the car: {under}; its colour on the road: {smeared}; road that is wrong: {wrong}", framegen::line());
+    if !std::env::var("LARP_FG_CAR_FIX").is_ok_and(|v| v == "0") {
+        assert!(under + smeared < 1000, "{under} {smeared}");
+    }
+}

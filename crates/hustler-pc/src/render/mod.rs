@@ -69,6 +69,7 @@ mod pace;
 mod parts;
 pub mod pictures;
 mod present;
+mod fgcar;
 pub(crate) mod framegen;
 pub(crate) mod fsrfg;
 pub(crate) mod reflex;

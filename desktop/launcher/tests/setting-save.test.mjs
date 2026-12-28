@@ -91,7 +91,8 @@ test('DLSS model selectors follow RR without losing the SR fallback', () => {
   const locked = key => app.getFieldDimState(key).disabled
   for (const up of ['dlss', 'default', 'off', 'fsr', 'xess']) {
     app.values.upscaler = up
-    const available = ['dlss', 'default'].includes(up)
+    // (XeSS is not in the engine and counts as Auto.)
+    const available = ['dlss', 'default', 'xess'].includes(up)
     for (const rr of ['on', 'off', 'default']) {
       app.values.ray_reconstruction = rr
       assert.equal(locked('dlssPreset'), !available || rr === 'on')
@@ -221,9 +222,11 @@ test('a debounced edit invalidates an older read and keeps its timer when detect
   assert.deepEqual(app.batch, { gamma: '15' })
 })
 
-test('switching from XeSS 4x to Auto on Intel saves the FSR limit with the generator change', () => {
+test('a saved XeSS 4x counts as Auto on Intel, and choosing Auto saves the FSR limit', () => {
   const app = launcher(intel, { frame_generator: 'xess', frame_generation: '4x' })
-  assert.ok(!app.frameGenerationOptions().find(opt => opt.value === '4x').disabled, '4x is offered with XeSS on Arc')
+  assert.equal(app.settingValue('frame_generator'), 'default')
+  assert.equal(app.settingValue('frame_generator', 'saved'), 'xess')
+  assert.ok(app.frameGenerationOptions().find(opt => opt.value === '4x').disabled, 'nothing makes 4x on Arc')
   app.saveTitleSetting('frame_generator', 'default')
   const four = app.frameGenerationOptions().find(opt => opt.value === '4x')
   assert.equal(four.disabled, true, 'the launcher itself says Auto is FSR, 2x only')
@@ -231,8 +234,8 @@ test('switching from XeSS 4x to Auto on Intel saves the FSR limit with the gener
   assert.deepEqual(app.batch, { frame_generator: 'default', frame_generation: '2x' })
 })
 
-test('Auto on AMD, explicit FSR and XeSS off Intel clamp high multipliers', () => {
-  for (const [gpu, generator] of [[amd, 'default'], [intel, 'fsr'], [nvidia, 'xess']]) {
+test('Auto on AMD and explicit FSR clamp high multipliers', () => {
+  for (const [gpu, generator] of [[amd, 'default'], [intel, 'fsr'], [nvidia, 'fsr']]) {
     const app = launcher(gpu, { frame_generator: 'dlss', frame_generation: '3x' })
     app.saveTitleSetting('frame_generator', generator)
     assert.deepEqual(app.batch, { frame_generator: generator, frame_generation: '2x' })
@@ -243,7 +246,7 @@ test('Auto on AMD, explicit FSR and XeSS off Intel clamp high multipliers', () =
 test('Auto preserves the multiplier on NVIDIA and unknown GPUs, and valid choices stay untouched', () => {
   for (const [gpu, generator, amount] of [
     [nvidia, 'default', '4x'], [undefined, 'default', '4x'], [{ gpu: 'Unknown' }, 'default', '4x'],
-    [intel, 'xess', '4x'], [amd, 'default', '2x'], [amd, 'default', 'off'],
+    [amd, 'default', '2x'], [amd, 'default', 'off'],
   ]) {
     const app = launcher(gpu, { frame_generator: 'dlss', frame_generation: amount })
     app.saveTitleSetting('frame_generator', generator)
@@ -260,7 +263,7 @@ test('Raw reflections can be changed only on NVIDIA with DLSS and Ray Reconstruc
   for (const upscaler of ['default', 'dlss']) {
     assert.ok(!dim(nvidia, { upscaler, ray_reconstruction: 'on' })?.disabled, upscaler)
   }
-  for (const upscaler of ['fsr', 'xess', 'off']) {
+  for (const upscaler of ['fsr', 'off']) {
     assert.equal(dim(nvidia, { upscaler, ray_reconstruction: 'on' }).offHint, 'Only when Upscaler is set to DLSS or Auto.')
   }
   for (const rr of ['default', 'off']) {
@@ -485,8 +488,8 @@ test('Frame Warp works with DLSS or Auto Frame Generation on NVIDIA regardless o
   }
 })
 
-test('FSR and XeSS block Frame Warp only while generating frames and allow clearing a saved conflict', () => {
-  for (const frame_generator of ['fsr', 'xess']) {
+test('FSR blocks Frame Warp only while generating frames and allow clearing a saved conflict', () => {
+  for (const frame_generator of ['fsr']) {
     const saved = launcher(nvidia, { upscaler: 'dlss', frame_generator, frame_generation: '2x', frame_warp: 'on' })
     saved.config = { launch: {} }
     assert.equal(saved.getFieldDimState('frame_warp').disabled, false, frame_generator)

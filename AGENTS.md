@@ -28,7 +28,7 @@ Names that begin with `larp`, `hustler` or `VODKA_` are from the projects this g
 1. **Nothing of the game goes into this repository**: no files, no decompiled programs, no DXIL made from them. A correction is a *rule in the translator* that finds its place in the player's own program. Hashes and small word patterns to recognise a place are fine.
 2. **Follow the game.** If the game decides something (level of detail, streaming at speed, which lights cast shadows), do not work around it. Options change what the game itself can be told.
 3. **No guesses.** Change something when you know the cause. "It might help" is not a reason.
-4. **Downloads only from the makers** (Microsoft, AMD, NVIDIA, Intel, SDL), each with a fixed SHA-256. A test checks the addresses (`runtimes/tests_contract.rs`).
+4. **Downloads only from the makers** (Microsoft, AMD, NVIDIA, SDL), each with a fixed SHA-256. A test checks the addresses (`runtimes/tests_contract.rs`).
 5. A pipeline is keyed by the translator's sources. A new source file of `larp-shader` must be listed in `larp_shader::sources()`; a test says so.
 6. What is in someone's saved settings is theirs. A new default must not overwrite it.
 

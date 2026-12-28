@@ -4,6 +4,8 @@ Flamingo stands on the work of others. In short: **larp** came first, **VODKA** 
 
 * **VODKA** 0.9.2: the corrections for AMD cards (branches, committed ray hits, glass, water, blood, lamps, windows), the menu's drawing, and the launcher this one was made from.
 * **Darner**: guards against crashes, the idea of trigger vibration, button pictures that change together. **Tequila** 0.7.1: two more guards, sun shadows in the distance.
+* **c0ldpiston** (VODKA pull request 1604), by way of **VODKA Continued** 1.1.3: the player's car in frame generation with FSR 3.1 (`crates/hustler-pc/src/render/fgcar`, `shaders/fgcar`).
+* **AMD**, FidelityFX SDK 2.4.0 (MIT): the two passes that this corrects (`crates/hustler-pc/shaders/fgcar/ffx`).
 
 ## Of Hustler
 

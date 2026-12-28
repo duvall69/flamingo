@@ -16,7 +16,7 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::Interface;
 
 use super::between::{Between, Newest};
-use super::{framegen, streamline};
+use super::{fgcar, framegen, streamline};
 use crate::upscaler::ffx::{self, Header, OK, Resource};
 
 const CREATE_FRAMEGENERATION: u64 = 0x0002_0001;
@@ -24,6 +24,7 @@ const CONFIGURE_FRAMEGENERATION: u64 = 0x0002_0002;
 const DISPATCH_FRAMEGENERATION: u64 = 0x0002_0003;
 const DISPATCH_FRAMEGENERATION_PREPARE_V2: u64 = 0x0002_000C;
 const CREATE_FRAMEGENERATION_VERSION: u64 = 0x0002_000E;
+const REGISTER_DISTORTION: u64 = 0x0002_0008;
 
 /// `FfxApiCreateContextFramegenerationFlags`.
 const MOTION_VECTORS_JITTERED: u32 = 1 << 2;
@@ -73,6 +74,13 @@ struct Configure {
     only_generated: bool,
     rect: [i32; 4],
     frame: u64,
+}
+
+/// `ffxConfigureDescFrameGenerationRegisterDistortionFieldResource`.
+#[repr(C)]
+struct RegisterDistortion {
+    header: Header,
+    resource: Resource,
 }
 
 /// `ffxDispatchDescFrameGenerationPrepareV2`.
@@ -130,6 +138,8 @@ static WHOSE: AtomicU32 = AtomicU32::new(0);
 static FAILED: AtomicBool = AtomicBool::new(false);
 static MADE: AtomicU64 = AtomicU64::new(0);
 static ALONE: AtomicU64 = AtomicU64::new(0);
+/// Pictures made with the player's car marked ([`fgcar`]).
+static MARKED: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn generate(count: Option<f64>) {
     COUNT.store(count.unwrap_or(0.0) as u32, Relaxed);
@@ -185,8 +195,9 @@ pub(crate) fn so_far() -> Option<Option<u64>> {
 }
 
 pub(super) fn line() -> Option<String> {
-    let [made, alone] = [&MADE, &ALONE].map(|n| n.load(Relaxed));
-    (made + alone > 0).then(|| format!("FSR frame generation: {made} pictures made, {alone} frames alone{}", if FAILED.load(Relaxed) { "; given up" } else { "" }))
+    let [made, alone, marked] = [&MADE, &ALONE, &MARKED].map(|n| n.load(Relaxed));
+    let marked = if marked > 0 { format!(", {marked} with the player's car marked") } else { String::new() };
+    (made + alone > 0).then(|| format!("FSR frame generation: {made} pictures made, {alone} frames alone{marked}{}", if FAILED.load(Relaxed) { "; given up" } else { "" }))
 }
 
 /// What a context is made for.
@@ -201,6 +212,20 @@ struct Of {
 struct Context {
     handle: ffx::Context,
     of: Of,
+    /// Its passes that are ours ([`fgcar`]).
+    patched: fgcar::swap::Passes,
+}
+
+/// The version to run: the newest the card has, or the newest that begins as `LARP_FSR_FG_VERSION` does (`3.1` on a card that has FSR 4, to see
+/// what the others see), then with its number.
+fn version(device: &ID3D12Device) -> (Option<u64>, String) {
+    let all = ffx::versions_by_id(device, CREATE_FRAMEGENERATION);
+    let asked = std::env::var("LARP_FSR_FG_VERSION").ok().filter(|v| !v.trim().is_empty());
+    let found = asked.and_then(|v| all.iter().find(|(_, name)| name.starts_with(v.trim())));
+    match found {
+        Some((id, name)) => (Some(*id), name.clone()),
+        None => (None, all.into_iter().next().map_or_else(String::new, |(_, name)| name)),
+    }
 }
 // SAFETY: the runtime's handle, used by whoever holds the present's state.
 unsafe impl Send for Context {}
@@ -222,15 +247,35 @@ impl Context {
             max_render: of.render,
             format,
         };
+        let (number, runs) = self::version(device);
+        let mut chosen = ffx::OverrideVersion::new(number.unwrap_or(0));
+        if number.is_some() {
+            chosen.header.next = desc.header.next;
+            desc.header.next = &mut chosen.header;
+        }
+        // (What trails behind the player's car is FSR 3.1's: FSR 4 is left alone, and the device too.)
+        let wanted = if runs.starts_with("3.") { fgcar::wanted() } else { Default::default() };
+        if wanted.any() {
+            fgcar::swap::install(device);
+        }
         let mut handle: ffx::Context = std::ptr::null_mut();
         // SAFETY: a chain of descriptions that live until the call returns.
-        let result = unsafe { (api.create)(&mut handle, &mut desc.header, std::ptr::null()) };
+        let create = || unsafe { (api.create)(&mut handle, &mut desc.header, std::ptr::null()) };
+        let (result, patched) = fgcar::swap::creating(device, of.flags & DEPTH_INVERTED != 0, wanted, create);
         if result != OK || handle.is_null() {
             return Err(format!("no context (FidelityFX {result})"));
         }
         let provider = ffx::provider(&mut handle).unwrap_or_else(|| "?".into());
         tracing::info!("frame generation: FSR {provider} makes one picture between two, {w}x{h} from {rw}x{rh}");
-        Ok(Context { handle, of })
+        if wanted.any() {
+            use fgcar::swap::Outcome;
+            match fgcar::swap::outcome(wanted, patched) {
+                Outcome::Active => tracing::info!("frame generation: FSR's passes for the player's car and the picture's edges are ours"),
+                Outcome::CarOff { missing } => tracing::warn!("frame generation: no fix for the player's car: FSR's {} pass is another", missing.name()),
+                Outcome::NotFound => tracing::warn!("frame generation: no fix for the player's car: FSR's passes are others"),
+            }
+        }
+        Ok(Context { handle, of, patched })
     }
 }
 
@@ -246,13 +291,15 @@ impl Drop for Context {
 }
 
 /// What a frame used, until the card is through with it.
-type Used = (Option<Context>, Option<ID3D12Resource>, Option<std::sync::Arc<framegen::Copies>>);
+type Used = (Option<Context>, Option<ID3D12Resource>, Option<std::sync::Arc<framegen::Copies>>, Option<fgcar::mask::Mask>, Option<fgcar::mask::Table>);
 
 #[derive(Default)]
 pub(super) struct Fsr {
     context: Option<Context>,
     /// The engine's picture, in the format its texels are read as.
     picture: Option<ID3D12Resource>,
+    /// The player's car's marks ([`fgcar`]).
+    car: Option<fgcar::mask::Mask>,
     used: VecDeque<Used>,
     frame: u64,
     last: Option<Instant>,
@@ -280,21 +327,23 @@ impl Fsr {
         let had = self.context.as_ref().map(|c| c.of).filter(|of| of.size == newest.size && of.format == newest.format && of.flags == flags);
         let render = had.map_or(said.render, |of| [of.render[0].max(said.render[0]), of.render[1].max(said.render[1])]);
         let of = Of { size: newest.size, render, format: newest.format, flags };
-        let mut gone: Used = (None, None, Some(copies.clone()));
+        let mut gone: Used = (None, None, Some(copies.clone()), None, None);
         if had != Some(of) {
             gone.0 = self.context.take();
             gone.1 = self.picture.take();
             self.goes_on = false;
             self.context = Some(Context::new(device, of)?);
         }
-        self.used.push_back(gone);
-        while self.used.len() > KEPT {
-            self.used.pop_front();
-        }
         if self.picture.is_none() {
             self.picture = Some(framegen::picture(device, newest.size, newest.format)?);
         }
         let (Some(context), Some(picture)) = (&mut self.context, &self.picture) else { return Ok(false) };
+        let begins = !(self.goes_on && newest.follows) || said.reset;
+        let field = if context.patched.car() { car_field(&mut self.car, &mut gone, list, copies, said, begins) } else { None };
+        self.used.push_back(gone);
+        while self.used.len() > KEPT {
+            self.used.pop_front();
+        }
         let api = ffx::api().ok_or("no FidelityFX runtime")?;
         // (Its first picture has none before it, so nothing between them is to be shown.)
         let shows = self.goes_on && newest.follows && !said.reset;
@@ -303,7 +352,11 @@ impl Fsr {
         let frame = self.frame;
         let rect = [0, 0, newest.size[0] as i32, newest.size[1] as i32];
         let read = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-        let configure = Configure {
+        let mut distortion = field.as_ref().map(|field| RegisterDistortion {
+            header: Header::new(REGISTER_DISTORTION),
+            resource: ffx::resource(field, ffx::STATE_COMPUTE_READ),
+        });
+        let mut configure = Configure {
             header: Header::new(CONFIGURE_FRAMEGENERATION),
             swap_chain: std::ptr::null_mut(),
             present_callback: std::ptr::null(),
@@ -318,6 +371,9 @@ impl Fsr {
             rect,
             frame,
         };
+        if let Some(d) = &mut distortion {
+            configure.header.next = &mut d.header;
+        }
         let [depth, motion] = copies.both();
         let prepare = Prepare {
             header: Header::new(DISPATCH_FRAMEGENERATION_PREPARE_V2),
@@ -382,6 +438,50 @@ impl Fsr {
         }
         self.goes_on = true;
         Ok(shows)
+    }
+}
+
+/// Records the player's car's marks ([`fgcar`]) into `list`; what that needs until the list has run goes to `gone`. Without them the frame is
+/// made as AMD makes it.
+fn car_field(
+    car: &mut Option<fgcar::mask::Mask>,
+    gone: &mut Used,
+    list: &ID3D12GraphicsCommandList7,
+    copies: &framegen::Copies,
+    said: &framegen::Said,
+    reset: bool,
+) -> Option<ID3D12Resource> {
+    static SAID: AtomicBool = AtomicBool::new(false);
+    if car.as_ref().is_some_and(|c| c.size() != said.render) {
+        gone.3 = car.take();
+    }
+    let [depth, vectors] = copies.both();
+    let inputs = fgcar::mask::Inputs {
+        depth,
+        vectors,
+        render: said.render,
+        vectors_size: said.motion_size,
+        vectors_scale: said.motion_scale,
+        depth_inverted: said.depth_inverted,
+        reset,
+        fov: said.fov,
+    };
+    let made = match car {
+        Some(mask) => Ok(mask),
+        None => fgcar::mask::Mask::new(said.render).map(|mask| car.insert(mask)),
+    };
+    match made.and_then(|mask| mask.record(list, &inputs).map(|(field, table)| (field.clone(), table))) {
+        Ok((field, table)) => {
+            gone.4 = Some(table);
+            MARKED.fetch_add(1, Relaxed);
+            Some(field)
+        }
+        Err(why) => {
+            if !SAID.swap(true, Relaxed) {
+                tracing::warn!("frame generation: the player's car is not marked: {why} (said once)");
+            }
+            None
+        }
     }
 }
 

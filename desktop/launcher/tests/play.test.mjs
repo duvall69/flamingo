@@ -294,8 +294,11 @@ test('inline install targets only the active provider, including Auto and a cust
     s.values.neural_rendering = 'on'
     assert.deepEqual([...s.dlssFgStackState().missingIds], standby ? ['streamline', ...expected] : [], arch)
     s.values.neural_rendering = 'off'
-    Object.assign(s.values, { frame_generator: 'xess', frame_generation: multiplier })
-    assert.deepEqual([...s.dlssFgStackState().missingIds], [], arch)
+    // The engine has no XeSS: a choice saved by an earlier version counts as Auto, which is DLSS here.
+    Object.assign(s.values, { frame_generator: 'default', frame_generation: multiplier })
+    const automatic = [...s.dlssFgStackState().missingIds]
+    s.values.frame_generator = 'xess'
+    assert.deepEqual([...s.dlssFgStackState().missingIds], automatic, arch)
   }
 })
 

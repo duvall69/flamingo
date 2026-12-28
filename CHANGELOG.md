@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.1
+
+Who has 1.0.0 needs only `Flamingo-1.0.1-Update.exe`: it replaces the programs and leaves settings, saves and prepared shaders alone. Shaders do not have to be prepared again.
+
+### Fixed
+- **Squares of missing light indoors**, on floors and walls near lamps. Clearing the grid of lights also erased data that lay right behind it.
+- **Dull water in the distance** with *Ray Regeneration on water*. From about 15 to 35 metres on, the game's own reflections now take over, so some grain can be seen there. Tried in tests on the card, not yet in the game.
+- **Trails behind the player's car** with frame generation on cards before the Radeon RX 9000, which use AMD's FSR 3.1. Two of its passes are replaced with corrected ones that hold the car, its lower edge and its shadow (by c0ldpiston, from VODKA Continued). In a test scene run with FSR 3.1 on an RX 9060 XT, the car no longer breaks into repeated bands at its lower edge. What is left is a faint blur of the road right next to the car, some of which was not there before. Not yet tried in the game on an older card. `LARP_FG_CAR_FIX=0` turns it off. RX 9000 cards use FSR 4 and are left as they were.
+- **XeSS is no longer offered.** The launcher and the `F10` menu had it as upscaler and as frame generator, but this engine has neither, so nobody who chose it got generated frames. A saved XeSS choice now counts as Auto, which is FSR on Radeon and Intel cards.
+
+### Known
+- Soft patches that shimmer on polished floors, metal doors and ceilings under many thin lamps.
+
 ## 1.0.0
 
 The first public version. The renderer is Hustler's (by CoinTosser, from VODKA 0.7.0); what follows is what Flamingo adds. All of it was made and tried on one Radeon RX 9060 XT.

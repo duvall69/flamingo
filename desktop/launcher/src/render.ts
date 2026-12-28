@@ -189,6 +189,8 @@ function settingValue(key: string, source: 'effective' | 'saved' = 'effective'):
   const value = pins?.[key as keyof typeof pins] ?? state.pendingSettingWrites[key] ?? state.values[key] ?? 'default'
   // Imported NVIDIA profiles use Auto (FSR) on known non-NVIDIA GPUs. Keep the INI intact for Undo and reset.
   if (source === 'effective' && key === 'frame_generator' && value === 'dlss' && !!state.hardware && !isNvidiaGpu()) return 'default'
+  // The engine has no XeSS. A choice saved by an earlier version counts as Auto.
+  if (source === 'effective' && value === 'xess' && (key === 'upscaler' || key === 'frame_generator')) return 'default'
   return value
 }
 

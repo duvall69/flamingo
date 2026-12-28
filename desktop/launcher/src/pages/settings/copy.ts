@@ -87,7 +87,7 @@ export const settingCopy: Record<string, SettingCopy> = {
   frame_generator: {
     label: 'Frame generation type',
     description:
-      'Which technology generates the frames. DLSS needs an RTX GPU. FSR and XeSS run on most GPUs.',
+      'DLSS needs an RTX card. FSR works on most GPUs.',
   },
   useMfgUnlocker: {
     label: 'Unlock frame generation',

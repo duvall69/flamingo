@@ -14,6 +14,7 @@ use windows::core::Interface;
 
 pub(crate) const OK: u32 = 0;
 const QUERY_GET_VERSIONS: u64 = 4;
+const OVERRIDE_VERSION: u64 = 5;
 const QUERY_GET_PROVIDER_VERSION: u64 = 6;
 const CREATE_BACKEND_DX12: u64 = 2;
 pub(crate) const STATE_UNORDERED_ACCESS: u32 = 1 << 1;
@@ -181,6 +182,19 @@ struct GetVersions {
     names: *mut *const u8,
 }
 
+/// `ffxOverrideVersion`: chained to an effect's creation, the version it is to run.
+#[repr(C)]
+pub(crate) struct OverrideVersion {
+    pub(crate) header: Header,
+    id: u64,
+}
+
+impl OverrideVersion {
+    pub(crate) fn new(id: u64) -> Self {
+        Self { header: Header::new(OVERRIDE_VERSION), id }
+    }
+}
+
 /// `ffxQueryGetProviderVersion`.
 #[repr(C)]
 pub(crate) struct ProviderVersion {
@@ -271,6 +285,11 @@ pub(crate) fn prepare() -> Result<&'static Api, String> {
 
 /// The versions of an effect this card has, the newest first.
 pub(crate) fn versions(device: &ID3D12Device, create: u64) -> Vec<String> {
+    versions_by_id(device, create).into_iter().map(|(_, name)| name).collect()
+}
+
+/// And what the runtime calls them ([`OverrideVersion`]).
+pub(crate) fn versions_by_id(device: &ID3D12Device, create: u64) -> Vec<(u64, String)> {
     let Some(api) = api() else { return Vec::new() };
     let mut count = 0u64;
     let mut q = GetVersions {
@@ -291,7 +310,8 @@ pub(crate) fn versions(device: &ID3D12Device, create: u64) -> Vec<String> {
         if (api.query)(std::ptr::null_mut(), &mut q.header) != OK {
             return Vec::new();
         }
-        names.iter().filter(|n| !n.is_null()).map(|&n| std::ffi::CStr::from_ptr(n.cast()).to_string_lossy().into_owned()).collect()
+        let named = ids.into_iter().zip(names).filter(|(_, n)| !n.is_null());
+        named.map(|(id, n)| (id, std::ffi::CStr::from_ptr(n.cast()).to_string_lossy().into_owned())).collect()
     }
 }
 
