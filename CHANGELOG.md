@@ -16,7 +16,7 @@
 - **FSR frame generation now runs in parallel, on by default.** The card makes the extra frames while it draws the next one, instead of stopping for them. It gave about 1 FPS more in a heavy scene. To turn it off: `F10`, *Frame generation in parallel*.
 - **Less waiting between the graphics card and the processor.** Data going back to the processor is copied while the card keeps drawing.
 
-On the author's PC (RX 9060 XT), 1.0.2 ran 3 to 7 FPS faster than the version of 26 December, before frame generation. These were different drives through the city, not a benchmark, and part of it comes from the new shadow settings below.
+On the author's PC (RX 9060 XT), these changes together went with 3 to 7 more FPS than on 26 December, before frame generation. These were different drives through the city, not a benchmark, and part of it comes from the new shadow settings below.
 
 ### Better picture
 
