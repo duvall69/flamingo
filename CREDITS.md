@@ -7,6 +7,9 @@ Flamingo stands on the work of others. In short: **larp** came first, **VODKA** 
 * **c0ldpiston** (VODKA pull request 1604), by way of **VODKA Continued** 1.1.3: the player's car in frame generation with FSR 3.1 (`crates/hustler-pc/src/render/fgcar`, `shaders/fgcar`).
 * **AMD**, FidelityFX SDK 2.4.0 (MIT): the two passes that this corrects (`crates/hustler-pc/shaders/fgcar/ffx`).
 
+* **Xiaohu** (after **Darner**): how the shadow under a car is told apart in FSR 4's frame generation (`shaders/fgcar/under.hlsl`), and the exit of loops on AMD, with **Aintor** and **cool_fox** (vodka-rdna).
+* **Mandy**: the card's own conversion to 16 bits. **Kelvaroq** 0.3.1: views that need not be coherent. **soothad**, **conewaffler** and **vanya890**: parts of the shader optimiser.
+
 ## Of Hustler
 
 * **Hustler**, the PC renderer and system: CoinTosser, and those who worked on its `main` after version d148.

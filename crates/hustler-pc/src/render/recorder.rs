@@ -29,6 +29,7 @@ use super::engine::{self, Engine, Pipe, Roots, at, block};
 use super::fast::Map;
 use super::fidelity;
 use super::kept::Kept;
+use super::carry::{Load, Room};
 use super::clock;
 use super::crash;
 use super::layouts::{Bound, Range, Tracker};
@@ -143,6 +144,12 @@ pub(crate) trait Lists: Send + Sync {
     fn send(&self, open: Open, token: usize);
     /// Nothing in it is worth running.
     fn waste(&self, open: Open);
+    /// A buffer for rows of the title's processor that are carried beside the drawing ([`super::carry`]). `None`: the list copies them itself.
+    fn room(&self, _bytes: u64) -> Option<Room> {
+        None
+    }
+    /// Behind the lists sent for `token` so far, which filled the room.
+    fn carry(&self, _load: Load, _token: usize) {}
     /// Runs `f` when there is no list that was begun and that the card is not through with; none is begun meanwhile. An error: it did not come to
     /// that soon; so many were not sent yet, and so many the card had.
     fn still(&self, f: &mut dyn FnMut()) -> Result<(), [usize; 2]>;

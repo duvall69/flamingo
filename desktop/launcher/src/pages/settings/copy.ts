@@ -84,6 +84,11 @@ export const settingCopy: Record<string, SettingCopy> = {
       'Inserts generated frames between rendered ones for smoother motion. It adds some input latency, so turn it on only when the game already runs at 40 FPS or more.',
     impact: { GPU: 1, VRAM: 2, Latency: 2 },
   },
+  frame_generation_parallel: {
+    label: 'Frame generation in parallel',
+    description:
+      'FSR only. The card makes the generated frames while it draws the next one. It can raise FPS, and can show frames a little later.',
+  },
   frame_generator: {
     label: 'Frame generation type',
     description:

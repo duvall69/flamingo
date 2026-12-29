@@ -575,6 +575,35 @@ pub(crate) struct Lowered {
 }
 
 /// An on-by-default switch: off for `0`, `off` or `false`.
+/// `LARP_OWN_FLOATS` (default on; `0`, `off` or `false` turns it off): on a Radeon RX 9000,
+/// the programs of `by_hash::OWN_FLOATS` take the card's own maximum,
+/// minimum and conversion to 16 bits where those give the console's bits. Tried on an RX 9060 XT:
+/// the conversion over every f32 there is, NaNs and denormals too, in both roundings; maximum,
+/// minimum and clamp over the pairs of the edge values. (After Mandy's `LEONIDA_OWN_FLOATS`,
+/// GPL-3.0-or-later, which has the conversion toward zero; the one to nearest is written here.)
+pub(crate) fn own_floats() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_OWN_FLOATS.get() {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    super::by_hash::current_lowering().own_floats && super::host_rx_9000() && *ON.get_or_init(|| env_switch_on("LARP_OWN_FLOATS"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's choice for [`own_floats`], for its thread only.
+    pub(crate) static TEST_OWN_FLOATS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// `LARP_PLACE_VALUES` (default on; `0`, `off` or `false` turns it off): on a
+/// Radeon, a compute program that repeats much of its arithmetic in sibling
+/// branches makes it once (`super::bitcode::opt::values`, via VODKA 0.9.2).
+pub(crate) fn place_values() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| env_switch_on("LARP_PLACE_VALUES"))
+}
+
 pub(crate) fn env_switch_on(name: &str) -> bool {
     env_switch_value(std::env::var(name).ok().as_deref())
 }
@@ -1567,6 +1596,12 @@ struct Lower<'a> {
     counters: HashMap<usize, (V, Vec<(V, usize)>)>,
     /// The block a loop stopped by [`LOOP_LIMIT`] leaves the program from.
     abort: Option<usize>,
+    /// [`loop_exit`]: the count a latch carries back, made by the one branch before it.
+    latch_next: HashMap<usize, V>,
+    /// [`loop_exit`]: each lane's own variable that says a limit has stopped it in some loop.
+    /// Every such loop then ends at its next turn: a stuck inner loop does not start over, to
+    /// its limit again, on each turn of the loop around it.
+    stuck: Option<V>,
     /// What is overridden for this one program ([`super::by_hash`]).
     rules: super::by_hash::Rules,
     /// IR blocks in which the lowering put a group barrier.
@@ -3223,6 +3258,34 @@ fn amd_switch(name: &str) -> bool {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// A test's choice for [`loop_exit`] and [`join_edges`], for its thread only.
+    pub(crate) static TEST_AMD_LOOPS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// `LARP_LOOP_EXIT` (on for AMD hosts): a loop whose last block only leads back meets its
+/// iteration limit in the branch before that block, and leaves through its own exit. A return
+/// from the program inside every loop made AMD's compiler keep the whole program's values
+/// through its loops. From Aintor (vodka-rdna #159) and cool_fox, via VODKA 0.9.2 and Xiaohu.
+pub(crate) fn loop_exit() -> bool {
+    #[cfg(test)]
+    if let Some(v) = TEST_AMD_LOOPS.get() {
+        return v;
+    }
+    amd_switch("LARP_LOOP_EXIT")
+}
+
+/// `LARP_JOIN_EDGES` (on for AMD hosts): empty blocks between branches and their join are left
+/// out ([`super::bitcode::Module::skip_empty_edges`]; vodka-rdna #164, via VODKA 0.9.2).
+pub(crate) fn join_edges() -> bool {
+    #[cfg(test)]
+    if let Some(v) = TEST_AMD_LOOPS.get() {
+        return v;
+    }
+    amd_switch("LARP_JOIN_EDGES")
+}
+
 /// `LARP_PLAIN_INTS`: bit fields, 24-bit multiply-adds and high products as shifts, masks and
 /// 64-bit multiplies (as larp writes them), not as `Ubfe`, `Ibfe`, `UMad`, `IMad`, `UMul`
 /// and `IMul`: with those, `amdxc64` crashed compiling the ray tracing resolve programs
@@ -4497,6 +4560,8 @@ impl<'a> Lower<'a> {
             code_table: None,
             counters: HashMap::new(),
             abort: None,
+            latch_next: HashMap::new(),
+            stuck: None,
             rules: super::by_hash::current(),
             meets: Vec::new(),
             every: if crate::ir::left(p).is_empty() { None } else { all_lane_blocks(x.st) },
@@ -6768,7 +6833,7 @@ impl<'a> Lower<'a> {
     /// the compare and select DXIL specifies gives either zero.
     fn max_min(&mut self, max: bool, a: V, b: V) -> V {
         let r = self.binary(if max { 35 } else { 36 }, a, b);
-        if self.fast_fp() || host_float_bits() & 1 != 0 {
+        if self.fast_fp() || host_float_bits() & 1 != 0 || own_floats() {
             return r;
         }
         let c = self.cur;
@@ -6873,6 +6938,9 @@ impl<'a> Lower<'a> {
                 .s
                 .op(c, "legacyF32ToF16", Attr::ReadNone, self.s.t.i32, 130, &[f]);
         }
+        if own_floats() {
+            return self.f16_own(f, rtz || exact);
+        }
         use super::f16native::{F16Native, f16_native};
         let mode = f16_native();
         if mode == F16Native::Off {
@@ -6888,6 +6956,64 @@ impl<'a> Lower<'a> {
         let ops = (self.s.m.inst_count() - before) as u64;
         self.f16_sites.add(kind, exact, rtz, live, ops);
         r
+    }
+
+    /// The register `index` past `from`, of 16 (`by_hash::LISTS_OF_16`); 0 for any other index,
+    /// as the search through all registers gives.
+    fn one_of_16(&mut self, inst: &Inst, from: u8, index: V) -> Result<V, Why> {
+        let c = self.cur;
+        let zero = self.s.m.i32(0);
+        let mut row = Vec::with_capacity(16);
+        for k in 0..16u8 {
+            row.push(match from.checked_add(k).and_then(|r| inst.read(Reg::V(r))) {
+                Some(x) => self.i32_of(x)?,
+                None => zero,
+            });
+        }
+        for bit in [1, 2, 4, 8] {
+            let mask = self.s.m.i32(bit);
+            let odd = self.s.m.bin(c, Bin::And, index, mask);
+            let odd = self.s.m.cmp(c, pred::NE, odd, zero);
+            row = row.chunks(2).map(|p| self.s.m.select(c, odd, p[1], p[0])).collect();
+        }
+        let last = self.s.m.i32(15);
+        let past = self.s.m.cmp(c, pred::IUGT, index, last);
+        Ok(self.s.m.select(c, past, zero, row[0]))
+    }
+
+    /// [`Self::f16_emulated`]'s bits by the card's own conversion ([`own_floats`]), which cuts
+    /// toward zero. `cut`: that is asked for, or the value is a half already. Else the value is
+    /// rounded to a half's 11 bits before: added to a power of two 13 places above its own (at
+    /// least above the smallest normal half's), a sum keeps just those, rounded to nearest even,
+    /// and the power is taken off again. What rounds past the largest half goes to infinity by a
+    /// product, which leaves infinities and NaNs as they are.
+    fn f16_own(&mut self, f: V, cut: bool) -> V {
+        let c = self.cur;
+        let i32t = self.s.t.i32;
+        if cut {
+            return self.s.op(c, "legacyF32ToF16", Attr::ReadNone, i32t, 130, &[f]);
+        }
+        let x = self.as_int(f);
+        let k = |l: &mut Self, v: u32| l.s.m.i32(v);
+        let (abs, exp, sign) = (k(self, 0x7FFF_FFFF), k(self, 0x7F80_0000), k(self, 0x8000_0000));
+        let (least, up, past) = (k(self, 0x3880_0000), k(self, 0x0680_0000), k(self, 0x477F_F000));
+        let a = self.s.m.bin(c, Bin::And, x, abs);
+        let e = self.s.m.bin(c, Bin::And, x, exp);
+        let above = self.s.m.cmp(c, pred::IUGT, e, least);
+        let e = self.s.m.select(c, above, e, least);
+        let power = self.s.m.bin(c, Bin::Add, e, up);
+        let (af, power) = (self.as_float(a), self.as_float(power));
+        let sum = self.s.m.bin(c, Bin::Add, af, power);
+        let rounded = self.s.m.bin(c, Bin::Sub, sum, power);
+        let huge = self.s.m.f32(0x7F00_0000);
+        let over = self.s.m.bin(c, Bin::Mul, af, huge);
+        let is_over = self.s.m.cmp(c, pred::IUGE, a, past);
+        let r = self.s.m.select(c, is_over, over, rounded);
+        let r = self.as_int(r);
+        let s = self.s.m.bin(c, Bin::And, x, sign);
+        let r = self.s.m.bin(c, Bin::Or, r, s);
+        let r = self.as_float(r);
+        self.s.op(c, "legacyF32ToF16", Attr::ReadNone, i32t, 130, &[r])
     }
 
     /// [`Self::f16_emulated`]'s result by a shorter sequence of operations D3D fixes
@@ -7147,7 +7273,7 @@ impl<'a> Lower<'a> {
             return self.binary(35, lo, t);
         }
         // Native clamp for med3(x, lo_const, hi_const) (ported from longroad 630bdb4 / Darner).
-        if host_float_bits() & 4 != 0 {
+        if host_float_bits() & 4 != 0 || own_floats() {
             let k = [a, b, third].map(|x| self.s.m.float_k(x));
             let ordered = match k {
                 [None, Some(x), Some(y)] => Some((a, b, third, x, y)),
@@ -14935,7 +15061,10 @@ impl<'a> Lower<'a> {
                     return Err("an M0-relative move");
                 };
                 let indexed_src = name != "v_movreld_b32";
-                let value = if indexed_src {
+                let short = super::by_hash::current_lowering().lists_of_16;
+                let value = if indexed_src && short {
+                    self.one_of_16(inst, sreg, m0)?
+                } else if indexed_src {
                     let mut r = self.s.m.i32(0);
                     for k in 0..=255u8.saturating_sub(sreg) {
                         let Some(x) = inst.read(Reg::V(sreg + k)) else {
@@ -14961,6 +15090,10 @@ impl<'a> Lower<'a> {
                         Some(o) => self.i32_of(o)?,
                         None => self.s.m.i32(0),
                     };
+                    if short && k > 15 {
+                        self.write_placed(inst, Reg::V(dreg + k), old, guard);
+                        continue;
+                    }
                     let kk = self.s.m.i32(u32::from(k));
                     let is = self.s.m.cmp(c, pred::EQ, m0, kk);
                     let x = self.s.m.select(c, is, value, old);
@@ -19591,6 +19724,12 @@ impl<'a> Lower<'a> {
             .last()
             .map_or(self.x.p.blocks[b].offset, |i| i.machine.offset);
         let term = match self.x.st.exits[b] {
+            LaneExit::Jump(t) if self.latch_next.contains_key(&b) => {
+                // The branch before counted this turn and let the stopped lanes out.
+                let next = self.latch_next[&b];
+                self.counters.get_mut(&t).expect("header").1.push((next, self.cur));
+                Term::Br(self.block[t].expect("reachable"))
+            }
             LaneExit::Jump(t) if self.counters.contains_key(&t) && self.rpo[t] <= self.rpo[b] => {
                 let ok = self.count_iteration(t, pred::IULT);
                 let abort = self.abort_block();
@@ -19691,7 +19830,16 @@ impl<'a> Lower<'a> {
                     |l: &Self, to: usize| l.counters.contains_key(&to) && l.rpo[to] <= l.rpo[b];
                 // (No `xor` of a compare: a loop exit testing one hung the
                 // AMD driver.)
-                let cond = if back(self, taken) {
+                let cond = if let Some(h) = self.folded_latch(b, taken, not_taken) {
+                    // (`cond` stays in the loop)
+                    let halt = self.count_for_latch(h, taken, cond, true);
+                    let no = self.s.m.bool(false);
+                    self.s.m.select(self.cur, halt, no, cond)
+                } else if let Some(h) = self.folded_latch(b, not_taken, taken) {
+                    // (`cond` leaves the loop)
+                    let halt = self.count_for_latch(h, not_taken, cond, false);
+                    self.s.m.bin(self.cur, Bin::Or, cond, halt)
+                } else if back(self, taken) {
                     let ok = self.count_iteration(taken, pred::IULT);
                     self.s.m.bin(self.cur, Bin::And, cond, ok)
                 } else if back(self, not_taken) {
@@ -19749,6 +19897,68 @@ impl<'a> Lower<'a> {
     /// critical-edge block): the count goes up; the result compares it with
     /// [`LOOP_LIMIT`] by `p` (below: go on; at or above: stop).
     fn count_iteration(&mut self, to: usize, p: u8) -> V {
+        let (over, next) = self.count_ahead(to, p, false, None);
+        self.counters.get_mut(&to).expect("header").1.push((next, self.cur));
+        over
+    }
+
+    /// [`loop_exit`]: the header `latch` leads back to, where `latch` does nothing but lead
+    /// back, `from` is the one block before it, and the branch's `other` side is out of the loop.
+    fn folded_latch(&self, from: usize, latch: usize, other: usize) -> Option<usize> {
+        // (Where the wave branches as one, a lane must not leave by itself.)
+        if !loop_exit() || latch == from || self.rpo[other] <= self.rpo[from] || self.x.st.wide.contains(&from) {
+            return None;
+        }
+        let LaneExit::Jump(h) = self.x.st.exits[latch] else { return None };
+        if h == latch || !self.counters.contains_key(&h) || self.rpo[h] > self.rpo[latch] {
+            return None;
+        }
+        let preds = |n: usize| self.x.p.blocks[n].preds.iter().copied().filter(|&q| self.block[q].is_some());
+        if preds(latch).any(|q| q != from) {
+            return None;
+        }
+        let mut inside = HashSet::from([h, latch]);
+        let mut work = vec![latch];
+        while let Some(n) = work.pop() {
+            for q in preds(n) {
+                if inside.insert(q) {
+                    work.push(q);
+                }
+            }
+        }
+        // (Entered past its header, a loop's count does not hold for all of it.)
+        (!inside.contains(&other) && (h == 0 || !inside.contains(&0))).then_some(h)
+    }
+
+    /// [`loop_exit`]: counts a turn of the loop of header `to` in the branch before its
+    /// `latch`; `stays`: whether `cond` stays in the loop. Which lanes a limit stops.
+    fn count_for_latch(&mut self, to: usize, latch: usize, cond: V, stays: bool) -> V {
+        let body = self.x.p.blocks[latch].insts.iter().any(|i| i.name() != "s_branch");
+        let (over, next) = self.count_ahead(to, pred::IUGE, body, Some((cond, stays)));
+        self.latch_next.insert(latch, next);
+        let flag = match self.stuck {
+            Some(g) => g,
+            None => {
+                let zero = self.s.m.i32(0);
+                *self.stuck.insert(self.s.m.private_global_from("loop_stuck", zero))
+            }
+        };
+        let (c, no) = (self.cur, self.s.m.bool(false));
+        let (zero, one) = (self.s.m.i32(0), self.s.m.i32(1));
+        let was = self.s.m.load(c, flag);
+        let before = self.s.m.cmp(c, pred::NE, was, zero);
+        let halt = self.s.m.bin(c, Bin::Or, over, before);
+        let (yes, no) = if stays { (halt, no) } else { (no, halt) };
+        let stopped = self.s.m.select(c, cond, yes, no);
+        let now = self.s.m.select(c, stopped, one, was);
+        self.s.m.store(c, flag, now);
+        halt
+    }
+
+    /// The next count of the loop of header `to`, and its test by `p`. `body`: the latch still
+    /// has this turn's work to do, so the count before it is tested. `branch`: the condition of
+    /// the branch this stands in, and whether it stays in the loop.
+    fn count_ahead(&mut self, to: usize, p: u8, body: bool, branch: Option<(V, bool)>) -> (V, V) {
         let c = self.cur;
         let (phi, _) = self.counters[&to];
         let one = self.s.m.i32(1);
@@ -19771,23 +19981,27 @@ impl<'a> Lower<'a> {
             named => named,
         };
         let limit = self.s.m.i32(limit);
-        let over = self.s.m.cmp(c, p, next, limit);
+        let tested = if body { phi } else { next };
+        let over = self.s.m.cmp(c, p, tested, limit);
         if super::loop_report() {
             // The loop report: the lanes the limit stops here say which
             // program and loop, in a block only they run. The back edge
             // then leaves from the block after it (`self.cur`).
-            let stop = if p == pred::IUGE { over } else { self.s.m.cmp(c, pred::IUGE, next, limit) };
+            let stop = if p == pred::IUGE { over } else { self.s.m.cmp(c, pred::IUGE, tested, limit) };
+            let stop = match branch {
+                Some((cond, stays)) => {
+                    let no = self.s.m.bool(false);
+                    let (yes, no) = if stays { (stop, no) } else { (no, stop) };
+                    self.s.m.select(c, cond, yes, no)
+                }
+                None => stop,
+            };
             let at = self.begin_guarded(Some(stop));
             let offset = self.x.p.blocks[to].offset as u32;
             self.s.report_loop(self.cur, super::by_hash::current_hash(), offset);
             self.end_guarded(at, &[]);
         }
-        self.counters
-            .get_mut(&to)
-            .expect("header")
-            .1
-            .push((next, self.cur));
-        over
+        (over, next)
     }
 
     /// The block a lane stopped by [`LOOP_LIMIT`] leaves through.
@@ -19885,6 +20099,9 @@ impl<'a> Lower<'a> {
                     && self.rpo[not_taken] > self.rpo[q]
                     && !st.wide.contains(&q)
                     && !way
+                    // (A branch that counts for a latch leaves at the limit whatever it tests.)
+                    && self.folded_latch(q, taken, not_taken).is_none()
+                    && self.folded_latch(q, not_taken, taken).is_none()
                 {
                     k.clone_from(&known);
                     k.push((when, taken == b));

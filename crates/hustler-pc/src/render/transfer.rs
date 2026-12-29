@@ -8,6 +8,7 @@ use std::mem::ManuallyDrop;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU32;
 
+use super::super::carry::{Load, Row};
 use super::super::decode::{compressed, family, pc_format, unit};
 use super::super::files::FileTexture;
 use super::super::files;
@@ -15,6 +16,12 @@ use super::super::layouts::{Layout, Range};
 use super::super::resources::{self, What};
 use super::super::textures::{Rows, Shape, Tex};
 use super::*;
+
+/// `LARP_PC_RENDER_ROWS_BESIDE=0`: the graphics queue carries the rows for the title's processor itself, as before ([`super::carry`]).
+fn carried_beside() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_PC_RENDER_ROWS_BESIDE").map_or(true, |v| v.trim() != "0"))
+}
 
 /// Memory the processor puts the bytes of its own copies into: pieces that go round.
 const CHUNK: u64 = 4 << 20;
@@ -354,7 +361,14 @@ impl Recorder {
     /// Rows of a texture of ours into the title's memory at `address`: the card's copy, once the memory is shown to it.
     /// (`shown`: whether it is.)
     fn rows_to(&self, list: &ID3D12GraphicsCommandList7, t: &Tex, part: u32, rows: Rows, shown: Result<bool, String>) -> Result<(), String> {
-        let (r, Rows { address, bytes, footprint }) = (self.shared(), rows);
+        let (buffer, at) = self.rows_at(rows, shown)?;
+        self.rows_into(list, t, part, rows, &buffer, at);
+        Ok(())
+    }
+
+    /// Where rows lie, for a copy.
+    fn rows_at(&self, rows: Rows, shown: Result<bool, String>) -> Result<(ID3D12Resource, u64), String> {
+        let (r, Rows { address, bytes, .. }) = (self.shared(), rows);
         match shown {
             Ok(true) => {}
             Ok(false) => return Err("rows for the processor lie where the card has memory of its own".into()),
@@ -364,13 +378,18 @@ impl Recorder {
         if at % u64::from(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT) != 0 || r.space.room(address) < bytes {
             return Err(format!("rows for the processor at a place no copy goes to: {:#x}", at % 4096));
         }
-        let to = Spot { resource: buffer.clone(), rows: Some(D3D12_PLACED_SUBRESOURCE_FOOTPRINT { Offset: at, Footprint: footprint }), part: 0 };
+        Ok((buffer.clone(), at))
+    }
+
+    /// The copy itself, to a place in a buffer that has room for it.
+    fn rows_into(&self, list: &ID3D12GraphicsCommandList7, t: &Tex, part: u32, rows: Rows, buffer: &ID3D12Resource, at: u64) {
+        let r = self.shared();
+        let to = Spot { resource: buffer.clone(), rows: Some(D3D12_PLACED_SUBRESOURCE_FOOTPRINT { Offset: at, Footprint: rows.footprint }), part: 0 };
         let from = Spot { resource: t.resource.clone(), rows: None, part };
-        // SAFETY: a texture at home, rows inside a live buffer over the title's memory.
+        // SAFETY: a texture at home, rows inside a live buffer.
         unsafe { list.CopyTextureRegion(&to.api(), 0, 0, 0, &from.api(), None) };
         r.textures.counts.rows.fetch_add(1, Relaxed);
-        r.textures.counts.row_bytes.fetch_add(bytes, Relaxed);
-        Ok(())
+        r.textures.counts.row_bytes.fetch_add(rows.bytes, Relaxed);
     }
 
     /// What the frame's lists wrote into textures that the title's processor reads in place is there for it when the frame is through.
@@ -392,12 +411,36 @@ impl Recorder {
         self.mark(clock::ROWS, || "rows for the title's processor".into());
         let list = self.list();
         self.tracker.emit(&list);
-        for t in &written {
-            self.put_in_place(&list, t);
-            self.tracker.after_visit(t, Range::whole(t));
+        let beside = if carried_beside() { self.rows_beside(&list, &written) } else { None };
+        if beside.is_none() {
+            written.iter().for_each(|t| self.put_in_place(&list, t));
         }
+        written.iter().for_each(|t| self.tracker.after_visit(t, Range::whole(t)));
         self.tracker.memory();
         self.worked = true;
+        if let Some(load) = beside {
+            self.end();
+            self.r.lists.carry(load, self.token);
+        }
+    }
+
+    /// The rows go into a buffer of the card's, and from there to the title's memory beside the drawing. `None`: nothing was recorded.
+    fn rows_beside(&self, list: &ID3D12GraphicsCommandList7, written: &[Arc<Tex>]) -> Option<Load> {
+        const EACH: u64 = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT as u64;
+        let all: Vec<_> = written.iter().filter_map(|t| t.in_place.as_ref().filter(|p| !p.given_up()).map(|p| (t, p))).collect();
+        let room = self.r.lists.room(all.iter().map(|(_, p)| p.rows.bytes.next_multiple_of(EACH)).sum())?;
+        let (mut rows, mut from) = (Vec::with_capacity(all.len()), 0);
+        for (t, p) in all {
+            match self.rows_at(p.rows, p.show(&self.r.space)) {
+                Ok((onto, at)) => {
+                    self.rows_into(list, t, 0, p.rows, &room.buffer, from);
+                    rows.push(Row { from, onto, at, bytes: p.rows.bytes });
+                    from += p.rows.bytes.next_multiple_of(EACH);
+                }
+                Err(why) => self.r.why_of(why.split(':').next().unwrap_or(&why), || format!("{why}: {:?} at {:#x}", t.title, p.rows.address)),
+            }
+        }
+        Some(Load { room, rows })
     }
 
     /// One of those, in a list that has it at home.

@@ -544,6 +544,14 @@ fn env_profiles() -> &'static EnvProfiles {
     })
 }
 
+/// Whether the lane masks of program [`current_hash`] stay in their blocks: on RDNA 2, sharing
+/// them in the irradiance cache made its check refuse too many probes (VODKA 0.9.2).
+pub(super) fn local_lane_masks() -> bool {
+    super::host_is_amd()
+        && super::host_is_rdna2()
+        && matches!(current_hash(), 0xa53a_7977_fe76_2268 | 0x5a51_983c_7d66_607b)
+}
+
 /// The resolved optimization profile for program hash `h`.
 /// Returns `OptProfile::Auto` for `h == 0` (synthetic modules outside `enter_hash`).
 pub(crate) fn opt_profile_of(h: u64) -> OptProfile {
@@ -712,6 +720,22 @@ const FINITE_DECALS: &[(u64, FiniteDecal)] = &[
 /// all columns whose edges, rounded, lie in its part of the picture. (On `prior-base`: `SUBMERGED_VOLUME_COLUMNS`.)
 const WATER_COLUMNS: u64 = 0x926c_46ba_b3b8_6bd6;
 
+/// Programs of [`FINITE_PRODUCTS`] with many conversions to 16 bits: on an RX 9000 they take the
+/// card's own (`lower::own_floats`), which give the same bits in a fraction of the operations.
+const OWN_FLOATS: &[u64] = &[
+    0x17e7_3620_4a05_a105, // CS_ScreenProbes_PrefilterRadianceMips
+    0x7188_3e40_620a_567a, // TemporalResolve2_Opaque_FrameStatistics
+    0x3499_2f2b_65a7_89a5, // TemporalResolve1_Alpha
+    0x0ea6_fac3_8d09_6770, // CS_DenoiseShadowMaskLDSPacked
+    0x24da_8a76_ee9d_2bda,
+    0x5964_b734_c70b_91eb,
+];
+
+/// Programs that index lists of 16 registers through M0, by a counter their own code keeps to 0
+/// to 15 (one passes -1 in its last pass, for a value nothing reads after it): the index is
+/// looked up in those 16 only, not in every register up to the program's last.
+const LISTS_OF_16: &[u64] = &[0x4e29_6b18_85c3_7b29, 0x4ede_e813_f2d4_3b22, 0x542c_f11d_9113_c8ad];
+
 /// Which operations of a program of [`FINITE_DECALS`] give 0 where they have no finite answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FiniteDecal {
@@ -756,6 +780,10 @@ pub(super) struct Lowering {
     pub finite_decal: Option<FiniteDecal>,
     /// [`WATER_COLUMNS`].
     pub water_columns: bool,
+    /// [`OWN_FLOATS`].
+    pub own_floats: bool,
+    /// [`LISTS_OF_16`].
+    pub lists_of_16: bool,
 }
 
 /// The lowering details of the program in `c`.
@@ -781,6 +809,8 @@ pub(super) fn lowering_of(h: u64) -> Lowering {
         finite_products: FINITE_PRODUCTS.contains(&h),
         finite_decal: FINITE_DECALS.iter().find(|e| e.0 == h).map(|e| e.1),
         water_columns: h == WATER_COLUMNS,
+        own_floats: OWN_FLOATS.contains(&h),
+        lists_of_16: LISTS_OF_16.contains(&h),
     }
 }
 
@@ -841,6 +871,8 @@ thread_local! {
             finite_products: false,
             finite_decal: None,
             water_columns: false,
+            own_floats: false,
+            lists_of_16: false,
         }) };
 }
 
@@ -1037,7 +1069,7 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
             bounded_scalar_reads, rounded_points, local_wave_body, uint_buffer, shadow_atlas, finite_products, finite_decal,
-            water_columns,
+            water_columns, own_floats, lists_of_16,
         } = l;
         f.u64(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -1085,6 +1117,12 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         }
         if water_columns {
             f.u64(22);
+        }
+        if own_floats {
+            f.u64(23);
+        }
+        if lists_of_16 {
+            f.u64(24);
         }
         any = true;
     }

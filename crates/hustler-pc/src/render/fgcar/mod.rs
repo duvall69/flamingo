@@ -13,13 +13,15 @@
 //! - `LARP_FG_EDGE_FIX`: a screen-edge fade, against the smeared band along
 //!   the screen's edges while the camera moves.
 //!
-//! FSR 3.1's generator in AMD's 4.0.2 DLL only; FSR 4's ML generator is left alone, and nothing is hooked for it.
+//! Those are for FSR 3.1's generator in AMD's 4.0.2 DLL only. FSR 4's learned one is not touched, and nothing is hooked for it; it is given another
+//! motion for what lies under a vehicle and goes with it ([`under`]), with `LARP_FG_CAR_FIX`, too.
 //!
 //! By c0ldpiston (skuza-oss/vodka#1604), from VODKA Continued 1.1.3's `crates/larp-gpu/src/fgcar` (GPL-3.0-or-later). The passes are AMD's, FidelityFX SDK
 //! 2.4.0 (MIT), with its changes: `shaders/fgcar/ffx`; `shaders/fgcar/README.md` says how they are compiled.
 
 pub(super) mod mask;
 pub(super) mod swap;
+pub(super) mod under;
 
 use std::sync::OnceLock;
 

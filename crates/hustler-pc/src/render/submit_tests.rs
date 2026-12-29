@@ -395,3 +395,63 @@ fn a_thread_follows_the_queues() {
     println!("{:.0} us for a batch there and back", began.elapsed().as_micros() as f64 / 200.0);
     b.quiet();
 }
+
+/// Rows for the processor that the queue for copies carries: neither the batch that wrote them nor a word behind them is told of before they are there,
+/// while the graphics queue goes on; what was told to the queue before them does not wait. The rooms go round, and one that never runs comes back.
+#[test]
+fn nobody_hears_of_a_batch_before_its_rows_are_there() {
+    let Some(b) = Bench::new() else { return };
+    let s = b.s.clone();
+    std::thread::spawn(move || s.work());
+    let title = super::super::testgpu::committed(&b.gpu.device, D3D12_HEAP_TYPE_DEFAULT, 1024, D3D12_RESOURCE_FLAG_NONE);
+    let words: &'static [AtomicU64; 3] = Box::leak(Box::default());
+    let at = |i: usize| words[i].as_ptr() as u64;
+    // A closed list that puts the number at `from` into a room, and what carries it on.
+    let rows = |from: u64, onto: u64| {
+        let o = b.s.open(false).unwrap();
+        let room = Lists::room(&*b.s, 600).expect("a room");
+        // SAFETY: a fresh list of ours, buffers that live as long as the test.
+        unsafe {
+            o.list.CopyBufferRegion(&room.buffer, 512, &b.places, 4 * from, 4);
+            o.list.Close().unwrap();
+        }
+        [Order::Run(o), Order::Carry(Load { room, rows: vec![super::super::carry::Row { from: 512, onto: title.clone(), at: 4 * onto, bytes: 4 }] })]
+    };
+    b.put(&[7, 0]);
+    // SAFETY: a plain creation.
+    let gate: ID3D12Fence = unsafe { b.gpu.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.unwrap();
+    b.s.carrier.held(&gate);
+    let done: [Arc<Word>; 3] = Default::default();
+    b.s.go(0, vec![Order::Write { address: at(0), value: 1 }]);
+    b.s.signal(0, &done[0], 1);
+    let [run, carry] = rows(0, 0);
+    b.s.go(0, vec![run, carry, Order::Write { address: at(1), value: 2 }, Order::Note { address: at(2), value: 3 }]);
+    b.s.signal(0, &done[1], 2);
+    b.s.go(0, vec![b.copy(false, 0, 1)]);
+    b.s.signal(0, &done[2], 3);
+    b.until("a batch before the rows waits for them", || done[0].now() == 1 && words[0].load(Relaxed) == 1);
+    b.until("the graphics queue does not go on", || b.has(2) == [7, 7]);
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!((done.each_ref().map(|d| d.now()), words.each_ref().map(|w| w.load(Relaxed))), ([1, 0, 0], [1, 0, 0]), "told of before the rows are there");
+    // SAFETY: as above.
+    unsafe { gate.Signal(1) }.unwrap();
+    b.until("nobody hears of them", || done.each_ref().map(|d| d.now()) == [1, 2, 3] && words.each_ref().map(|w| w.load(Relaxed)) == [1, 2, 3]);
+    assert_eq!(b.gpu.read_buffer(&title, 0, 4), [7, 0, 0, 0]);
+    // Many in a row, each with numbers of its own.
+    for n in 10..60u32 {
+        b.put(&[n]);
+        b.s.go(0, rows(0, 1).into());
+        b.s.signal(0, &done[0], u64::from(n));
+        b.until("the rows do not come", || done[0].now() == u64::from(n));
+        assert_eq!(b.gpu.read_buffer(&title, 4, 4), n.to_le_bytes());
+    }
+    // As many as there are rooms, then none; those that never ran are there again.
+    let all: Vec<_> = std::iter::from_fn(|| Lists::room(&*b.s, 600)).take(9).collect();
+    assert_eq!(all.len(), 4);
+    drop(all);
+    let room = Lists::room(&*b.s, 9 << 20).expect("a larger one in the place of a small one");
+    b.s.forgotten(vec![Order::Carry(Load { room, rows: Vec::new() })]);
+    assert_eq!(std::iter::from_fn(|| Lists::room(&*b.s, 600)).map(std::mem::forget).take(9).count(), 4);
+    assert!(Lists::room(&*b.s, 0).is_none() && b.s.line().contains("51 frames' rows"), "{}", b.s.line());
+    b.quiet();
+}

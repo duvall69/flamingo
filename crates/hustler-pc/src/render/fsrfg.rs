@@ -144,6 +144,12 @@ static MARKED: AtomicU64 = AtomicU64::new(0);
 pub(crate) fn generate(count: Option<f64>) {
     COUNT.store(count.unwrap_or(0.0) as u32, Relaxed);
 }
+/// They are made on a compute queue, while the engine draws its next frame (`frame_generation_parallel`).
+static BESIDE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn beside(on: bool) {
+    BESIDE.store(on, Relaxed);
+}
 pub(crate) fn whose(generator: Option<f64>) {
     WHOSE.store(generator.unwrap_or(0.0) as u32, Relaxed);
 }
@@ -207,6 +213,8 @@ struct Of {
     render: [u32; 2],
     format: DXGI_FORMAT,
     flags: u32,
+    /// Its lists are a compute queue's: its own textures are not carried from one kind to the other.
+    beside: bool,
 }
 
 struct Context {
@@ -214,6 +222,8 @@ struct Context {
     of: Of,
     /// Its passes that are ours ([`fgcar`]).
     patched: fgcar::swap::Passes,
+    /// FSR 4's, which is given its own motion for what lies under vehicles ([`fgcar::under`]).
+    learned: bool,
 }
 
 /// The version to run: the newest the card has, or the newest that begins as `LARP_FSR_FG_VERSION` does (`3.1` on a card that has FSR 4, to see
@@ -275,7 +285,12 @@ impl Context {
                 Outcome::NotFound => tracing::warn!("frame generation: no fix for the player's car: FSR's passes are others"),
             }
         }
-        Ok(Context { handle, of, patched })
+        // (By the runtime's own name for it: what was asked for may not be there.)
+        let learned = provider.starts_with("4.") && fgcar::wanted().car;
+        if learned {
+            tracing::info!("frame generation: what lies under vehicles is given their motion");
+        }
+        Ok(Context { handle, of, patched, learned })
     }
 }
 
@@ -291,7 +306,7 @@ impl Drop for Context {
 }
 
 /// What a frame used, until the card is through with it.
-type Used = (Option<Context>, Option<ID3D12Resource>, Option<std::sync::Arc<framegen::Copies>>, Option<fgcar::mask::Mask>, Option<fgcar::mask::Table>);
+type Used = (Option<Context>, Option<ID3D12Resource>, Option<std::sync::Arc<framegen::Copies>>, Option<fgcar::mask::Mask>, Option<fgcar::mask::Table>, Option<fgcar::under::Under>);
 
 #[derive(Default)]
 pub(super) struct Fsr {
@@ -300,6 +315,8 @@ pub(super) struct Fsr {
     picture: Option<ID3D12Resource>,
     /// The player's car's marks ([`fgcar`]).
     car: Option<fgcar::mask::Mask>,
+    /// The motion under vehicles, for FSR 4 ([`fgcar::under`]).
+    under: Option<fgcar::under::Under>,
     used: VecDeque<Used>,
     frame: u64,
     last: Option<Instant>,
@@ -324,22 +341,27 @@ impl Fsr {
             flags |= if on { flag } else { 0 };
         }
         // (With the engine's own scale the drawn size changes: one for the largest there was does.)
-        let had = self.context.as_ref().map(|c| c.of).filter(|of| of.size == newest.size && of.format == newest.format && of.flags == flags);
+        let had = self.context.as_ref().map(|c| c.of).filter(|of| (of.size, of.format, of.flags, of.beside) == (newest.size, newest.format, flags, newest.kept));
         let render = had.map_or(said.render, |of| [of.render[0].max(said.render[0]), of.render[1].max(said.render[1])]);
-        let of = Of { size: newest.size, render, format: newest.format, flags };
-        let mut gone: Used = (None, None, Some(copies.clone()), None, None);
+        let of = Of { size: newest.size, render, format: newest.format, flags, beside: newest.kept };
+        let mut gone: Used = (None, None, Some(copies.clone()), None, None, None);
         if had != Some(of) {
             gone.0 = self.context.take();
             gone.1 = self.picture.take();
+            gone.5 = self.under.take();
             self.goes_on = false;
             self.context = Some(Context::new(device, of)?);
         }
-        if self.picture.is_none() {
+        if self.picture.is_none() && !newest.kept {
             self.picture = Some(framegen::picture(device, newest.size, newest.format)?);
         }
-        let (Some(context), Some(picture)) = (&mut self.context, &self.picture) else { return Ok(false) };
+        let picture = if newest.kept { Some(newest.picture) } else { self.picture.as_ref() };
+        let (Some(context), Some(picture)) = (&mut self.context, picture) else { return Ok(false) };
         let begins = !(self.goes_on && newest.follows) || said.reset;
         let field = if context.patched.car() { car_field(&mut self.car, &mut gone, list, copies, said, begins) } else { None };
+        if context.learned && self.under.as_ref().is_some_and(|u| !u.fits(newest.size, newest.format, copies.both()[1])) {
+            gone.5 = self.under.take();
+        }
         self.used.push_back(gone);
         while self.used.len() > KEPT {
             self.used.pop_front();
@@ -364,7 +386,7 @@ impl Fsr {
             generation_callback: std::ptr::null(),
             generation_callback_context: std::ptr::null_mut(),
             enabled: true,
-            allow_async: false,
+            allow_async: newest.kept,
             hudless: Resource::NONE,
             flags: NO_SWAP_CHAIN,
             only_generated: false,
@@ -375,6 +397,16 @@ impl Fsr {
             configure.header.next = &mut d.header;
         }
         let [depth, motion] = copies.both();
+        // (Before the runtime's own work: that sets what it needs of the list itself.)
+        if !newest.kept {
+            // SAFETY: the caller's list and picture; ours is at rest.
+            unsafe {
+                framegen::turn(list, picture, read, D3D12_RESOURCE_STATE_COPY_DEST);
+                list.CopyResource(picture, newest.picture);
+                framegen::turn(list, picture, D3D12_RESOURCE_STATE_COPY_DEST, read);
+            }
+        }
+        let motion = if context.learned { under_vehicles(&mut self.under, list, picture, newest, copies, said, begins) } else { None }.unwrap_or(motion);
         let prepare = Prepare {
             header: Header::new(DISPATCH_FRAMEGENERATION_PREPARE_V2),
             frame,
@@ -419,9 +451,6 @@ impl Fsr {
         // SAFETY: the caller's list; textures that are kept until it has run ([`Self::used`]), all left as they were; descriptions that live until each
         // call returns.
         let results = unsafe {
-            framegen::turn(list, picture, read, D3D12_RESOURCE_STATE_COPY_DEST);
-            list.CopyResource(picture, newest.picture);
-            framegen::turn(list, picture, D3D12_RESOURCE_STATE_COPY_DEST, read);
             framegen::turn(list, to, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
             let mut results = [(api.configure)(&mut context.handle, &configure.header), OK, OK];
             if results[0] == OK {
@@ -485,9 +514,52 @@ fn car_field(
     }
 }
 
+/// The motion to give FSR 4 ([`fgcar::under`]). None: the engine's, as it is.
+fn under_vehicles<'a>(
+    under: &'a mut Option<fgcar::under::Under>,
+    list: &ID3D12GraphicsCommandList7,
+    picture: &ID3D12Resource,
+    newest: &Newest,
+    copies: &framegen::Copies,
+    said: &framegen::Said,
+    reset: bool,
+) -> Option<&'a ID3D12Resource> {
+    static FAILS: AtomicBool = AtomicBool::new(false);
+    if FAILS.load(Relaxed) {
+        return None;
+    }
+    let [depth, vectors] = copies.both();
+    let inputs = fgcar::mask::Inputs {
+        depth,
+        vectors,
+        render: said.render,
+        vectors_size: said.motion_size,
+        vectors_scale: said.motion_scale,
+        depth_inverted: said.depth_inverted,
+        reset,
+        fov: said.fov,
+    };
+    let made = match under {
+        Some(under) => Ok(under),
+        None => fgcar::under::Under::new(newest.size, newest.format, vectors).map(|made| under.insert(made)),
+    };
+    match made.and_then(|under| under.record(list, picture, &inputs)) {
+        Ok(motion) => Some(motion),
+        Err(why) => {
+            FAILS.store(true, Relaxed);
+            tracing::warn!("frame generation: what lies under vehicles keeps the road's motion: {why}");
+            None
+        }
+    }
+}
+
 impl Between for Fsr {
     fn each(&mut self) -> usize {
         usize::from(on())
+    }
+
+    fn beside(&self) -> bool {
+        BESIDE.load(Relaxed)
     }
 
     unsafe fn make(&mut self, list: &ID3D12GraphicsCommandList7, newest: &Newest, into: &[ID3D12Resource]) -> Result<bool, String> {

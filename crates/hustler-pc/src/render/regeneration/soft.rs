@@ -69,7 +69,8 @@ impl Part {
     }
 }
 
-static ON: [AtomicBool; 2] = [AtomicBool::new(true), AtomicBool::new(true)];
+/// (Shadows only when asked for: `Target::RayRegenerationShadows`.)
+static ON: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(true)];
 static PASSES: OnceLock<Result<[Passes; 2], String>> = OnceLock::new();
 
 /// It is to clean this, or not.

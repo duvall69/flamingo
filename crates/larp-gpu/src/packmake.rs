@@ -46,6 +46,11 @@ pub fn settings() -> Result<String> {
     Ok(crate::shader_cache::settings())
 }
 
+/// Whether a pack with this note beside it was made by this very translator.
+pub fn is_ours(note: &str) -> bool {
+    note.lines().next().is_some_and(|line| line.contains(&format!(" {} ", crate::shader_cache::translator())))
+}
+
 fn plain() -> Form {
     Form::new(false, Strips::default())
 }

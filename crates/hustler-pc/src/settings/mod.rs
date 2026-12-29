@@ -312,6 +312,7 @@ fn tell(o: &Opt) {
             crate::render::fsrfg::generate(value);
         }
         Target::FrameGenerator => crate::render::fsrfg::whose(value),
+        Target::FrameGenerationParallel => crate::render::fsrfg::beside(value == Some(1.0)),
         Target::Reflex => streamline::hold_back(value),
         Target::Upscaler => {
             let who = upscaler(value.or(usual_upscaler())).unwrap_or_else(|why| {
@@ -343,7 +344,7 @@ fn tell(o: &Opt) {
         Target::MenuTheme => crate::panels::at_night(value == Some(1.0)),
         Target::RayRegenerationQuality => crate::render::regeneration::performance(value == Some(1.0)),
         Target::RayRegenerationReflections => crate::render::regeneration::wants_surfaces(value != Some(0.0)),
-        Target::RayRegenerationShadows => crate::render::regeneration::soft::wants_part(crate::render::regeneration::soft::Part::Shadows, value != Some(0.0)),
+        Target::RayRegenerationShadows => crate::render::regeneration::soft::wants_part(crate::render::regeneration::soft::Part::Shadows, value == Some(1.0)),
         Target::RayRegenerationLight => crate::render::regeneration::soft::wants_part(crate::render::regeneration::soft::Part::Light, value != Some(0.0)),
         Target::RayRegenerationWater => crate::render::regeneration::wants_water(value != Some(0.0)),
         _ => {}
@@ -497,6 +498,9 @@ fn idle(of: &Setting) -> bool {
     // (Either maker of pictures will do.)
     if matches!(of.target, FrameGeneration | FrameGenerator) {
         return !(streamline::there() || crate::render::fsrfg::there());
+    }
+    if of.target == FrameGenerationParallel {
+        return !crate::render::fsrfg::there();
     }
     // (AMD's own sharpening comes with FSR.)
     if of.target == Sharpening {

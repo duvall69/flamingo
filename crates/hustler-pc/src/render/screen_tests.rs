@@ -271,7 +271,7 @@ fn a_picture_for_a_file_that_fails_does_not_cost_the_frame() {
         assert_eq!(s.whys.values().sum::<u64>(), 2, "{:?}", s.whys);
         // The same with pictures between the engine's.
         let from = vec![texture(&gpu, &textures, 0x1000, [64, 32], 28, |x, _| x)];
-        s.between = Box::new(Makes { each: || 1, from, asked: Arc::default() });
+        s.between = Box::new(Makes { each: || 1, from, asked: Arc::default(), beside: false });
     }
     for none in [false, true, true, false] {
         NO_MEMORY.set(none);
@@ -326,6 +326,8 @@ struct Makes {
     each: fn() -> usize,
     from: Vec<Arc<Tex>>,
     asked: Arc<Mutex<Vec<([u32; 2], bool, usize)>>>,
+    /// On a compute queue.
+    beside: bool,
 }
 
 impl Between for Makes {
@@ -333,7 +335,15 @@ impl Between for Makes {
         (self.each)()
     }
 
+    fn beside(&self) -> bool {
+        self.beside
+    }
+
     unsafe fn make(&mut self, list: &ID3D12GraphicsCommandList7, newest: &Newest, into: &[ID3D12Resource]) -> Result<bool, String> {
+        assert_eq!(newest.kept, self.beside);
+        // SAFETY: a plain query.
+        let kind = unsafe { list.GetType() };
+        assert_eq!(kind, if self.beside { D3D12_COMMAND_LIST_TYPE_COMPUTE } else { D3D12_COMMAND_LIST_TYPE_DIRECT });
         lock(&self.asked).push((newest.size, newest.follows, into.len()));
         if newest.size == [32, 24] {
             return Err("too large".into());
@@ -371,6 +381,16 @@ fn shown(screen: &Screen) {
 
 #[test]
 fn pictures_between_the_engines_have_the_same_over_them_and_are_shown_one_after_the_other() {
+    same_over_them(false);
+}
+
+/// The same with the pictures made beside the engine's drawing.
+#[test]
+fn pictures_between_the_engines_have_the_same_over_them_and_are_shown_one_after_the_other_beside() {
+    same_over_them(true);
+}
+
+fn same_over_them(beside: bool) {
     let Some(gpu) = Gpu::get() else { return };
     let textures = Arc::new(Textures::new(&gpu.device).unwrap());
     let every = Every::default();
@@ -392,7 +412,7 @@ fn pictures_between_the_engines_have_the_same_over_them_and_are_shown_one_after_
     let both = [plane(&scene, 0), plane(&over, 0)];
     // As the present has them without anything between.
     show(&both);
-    lock(&screen.0).between = Box::new(Makes { each: || 2, from, asked: asked.clone() });
+    lock(&screen.0).between = Box::new(Makes { each: || 2, from, asked: asked.clone(), beside });
     show(&both);
     shown(&screen);
     std::thread::sleep(std::time::Duration::from_millis(30));
@@ -447,6 +467,16 @@ fn pictures_between_the_engines_have_the_same_over_them_and_are_shown_one_after_
 /// How many are wanted, the sizes, and whether there are any at all change while it runs. Each of the engine's pictures is shown, once, in its turn.
 #[test]
 fn pictures_between_the_engines_come_and_go_and_the_engines_are_all_shown() {
+    come_and_go(false);
+}
+
+/// The same with the pictures made beside the engine's drawing.
+#[test]
+fn pictures_between_the_engines_come_and_go_and_the_engines_are_all_shown_beside() {
+    come_and_go(true);
+}
+
+fn come_and_go(beside: bool) {
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
     static EACH: AtomicUsize = AtomicUsize::new(0);
     let Some(gpu) = Gpu::get() else { return };
@@ -455,7 +485,7 @@ fn pictures_between_the_engines_come_and_go_and_the_engines_are_all_shown() {
     let (small, other) = (0x100usize, 0x200usize);
     let _held = [texture(&gpu, &textures, small, [16, 8], 28, |x, y| x * y), texture(&gpu, &textures, other, [24, 16], 28, |x, _| x)];
     let from = (0..3).map(|i| texture(&gpu, &textures, 0x1000 + 0x100 * i, [16, 8], 28, |x, _| x)).collect();
-    lock(&screen.0).between = Box::new(Makes { each: || EACH.load(Relaxed), from, asked: Arc::default() });
+    lock(&screen.0).between = Box::new(Makes { each: || EACH.load(Relaxed), from, asked: Arc::default(), beside });
     // SAFETY: as above.
     let show = |object: &usize| unsafe { screen.show(1, &raw const *Box::leak(Box::new(plane(object, 0)))) };
     let mut frames = 0;
@@ -509,7 +539,7 @@ fn the_engine_waits_when_three_frames_wait_to_be_shown() {
     let object = 0x100usize;
     let _held = texture(&gpu, &textures, object, [16, 8], 28, |x, y| x * y);
     let from = vec![texture(&gpu, &textures, 0x1000, [16, 8], 28, |x, _| x)];
-    lock(&screen.0).between = Box::new(Makes { each: || 1, from, asked: Arc::default() });
+    lock(&screen.0).between = Box::new(Makes { each: || 1, from, asked: Arc::default(), beside: false });
     // SAFETY: as above.
     let show = || unsafe { screen.show(1, &raw const *Box::leak(Box::new(plane(&object, 0)))) };
     show();
@@ -549,6 +579,16 @@ fn the_engine_waits_when_three_frames_wait_to_be_shown() {
 /// Between two pictures of a frame all of it goes and begins anew: the thread does not take the new first frame for the one it was at.
 #[test]
 fn a_frame_is_not_taken_for_one_of_another_beginning() {
+    another_beginning(false);
+}
+
+/// The same with the pictures made beside the engine's drawing.
+#[test]
+fn a_frame_is_not_taken_for_one_of_another_beginning_beside() {
+    another_beginning(true);
+}
+
+fn another_beginning(beside: bool) {
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
     static EACH: AtomicUsize = AtomicUsize::new(1);
     let Some(gpu) = Gpu::get() else { return };
@@ -557,7 +597,7 @@ fn a_frame_is_not_taken_for_one_of_another_beginning() {
     let object = 0x100usize;
     let _held = texture(&gpu, &textures, object, [16, 8], 28, |x, y| x * y);
     let from = vec![texture(&gpu, &textures, 0x1000, [16, 8], 28, |x, _| x)];
-    lock(&screen.0).between = Box::new(Makes { each: || EACH.load(Relaxed), from, asked: Arc::default() });
+    lock(&screen.0).between = Box::new(Makes { each: || EACH.load(Relaxed), from, asked: Arc::default(), beside });
     let show = |each| {
         EACH.store(each, Relaxed);
         // SAFETY: as above.

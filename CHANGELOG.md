@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.2
+
+Who has 1.0.0 or 1.0.1 needs only `Flamingo-1.0.2-Update.exe`. **The first start afterwards prepares the shaders again**, from your own copy of the game, because the translator got better. It takes a while, once. Settings and saves stay.
+
+### Faster
+- On Radeon cards, shaders take less work: sums that sibling branches repeat are made once, loops leave through their own exit, and views that need not be coherent are not. Nine heavy shaders are shorter on top of that, with the same result bit for bit.
+- What the card hands back to the processor goes over the card's copy engine, beside the drawing.
+- *Frame generation in parallel* (`F10`, off by default), for FSR: the generated pictures are made while the next frame is drawn.
+
+On the RX 9060 XT these and the shadow defaults below went together with 3 to 7 more frames a second than on 26 December, before frame generation. Those were different drives through the city, so take it as a direction, not as a benchmark. That PC also has two light shaders that were rewritten by hand; they are not in this version, because their text comes from the game's own.
+
+### Picture
+- Frame generation with FSR 4: the car's shadow and lower edge no longer leave trails on the road.
+- **Distant shadows** are now blended by the game itself instead of cleaned by Ray Regeneration: firmer and steadier. The switch is still in `F10`.
+- **Sun shadow sharpness** is 200 by default. 100 is the game's own.
+- The profiles *Essential* and *Balanced* keep reflections at medium: below that, light on metal and floors flickers.
+
 ## 1.0.1
 
 Who has 1.0.0 needs only `Flamingo-1.0.1-Update.exe`: it replaces the programs and leaves settings, saves and prepared shaders alone. Shaders do not have to be prepared again.

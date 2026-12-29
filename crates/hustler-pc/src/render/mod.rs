@@ -20,6 +20,7 @@ mod ahead;
 pub mod bindings;
 pub(crate) mod between;
 mod buffers;
+mod carry;
 mod cached;
 mod card;
 mod collect;

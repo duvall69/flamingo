@@ -38,7 +38,7 @@ const SRVS: u32 = 4;
 const TABLES: u32 = 32;
 
 /// Stencil: any vehicle part, and a vehicle's body (`stencil & BODY_MASK == BODY`).
-const VEHICLE_STENCIL: u32 = 0x40;
+pub(super) const VEHICLE_STENCIL: u32 = 0x40;
 const BODY_MASK: u32 = 0x43;
 const BODY: u32 = 0x42;
 
@@ -178,7 +178,7 @@ impl Drop for Table {
 }
 
 /// The depth and stencil plane formats of a depth texture with a stencil.
-fn plane_views(format: DXGI_FORMAT) -> Option<(DXGI_FORMAT, DXGI_FORMAT)> {
+pub(super) fn plane_views(format: DXGI_FORMAT) -> Option<(DXGI_FORMAT, DXGI_FORMAT)> {
     match format {
         DXGI_FORMAT_R32G8X24_TYPELESS | DXGI_FORMAT_D32_FLOAT_S8X24_UINT => {
             Some((DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS, DXGI_FORMAT_X32_TYPELESS_G8X24_UINT))
@@ -190,7 +190,7 @@ fn plane_views(format: DXGI_FORMAT) -> Option<(DXGI_FORMAT, DXGI_FORMAT)> {
     }
 }
 
-fn motion_view(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
+pub(super) fn motion_view(format: DXGI_FORMAT) -> Option<DXGI_FORMAT> {
     match format {
         DXGI_FORMAT_R16G16_TYPELESS | DXGI_FORMAT_R16G16_FLOAT => Some(DXGI_FORMAT_R16G16_FLOAT),
         DXGI_FORMAT_R32G32_TYPELESS | DXGI_FORMAT_R32G32_FLOAT => Some(DXGI_FORMAT_R32G32_FLOAT),
@@ -240,7 +240,7 @@ pub(crate) struct Mask {
 // SAFETY: D3D12 resources are free-threaded.
 unsafe impl Send for Mask {}
 
-fn texture(size: [u32; 2], format: DXGI_FORMAT, state: D3D12_RESOURCE_STATES, what: &str) -> Result<ID3D12Resource, String> {
+pub(super) fn texture(size: [u32; 2], format: DXGI_FORMAT, state: D3D12_RESOURCE_STATES, what: &str) -> Result<ID3D12Resource, String> {
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
         Width: u64::from(size[0].max(1)),

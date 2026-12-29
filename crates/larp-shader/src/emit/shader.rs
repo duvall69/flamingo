@@ -1298,6 +1298,16 @@ impl Shader {
         }
     }
 
+    fn should_place_shared(&self) -> bool {
+        self.threads.is_some()
+            && self.mesh.is_none()
+            && super::host_is_amd()
+            && super::lower::place_values()
+            // Otherwise sibling masks can move to the same block and merge there.
+            && !super::by_hash::local_lane_masks()
+            && super::by_hash::current_opt_profile() == super::by_hash::OptProfile::Auto
+    }
+
     /// The finished container.
     pub fn finish(mut self) -> Vec<u8> {
         let ud_size = (self.user_data * 4).next_multiple_of(16);
@@ -1335,6 +1345,7 @@ impl Shader {
         }
         let passes = super::shader_opt() & super::bitcode::opt::MODULE;
         if passes != 0 {
+            self.m.place_shared = self.should_place_shared();
             self.m.optimise(passes);
             if (self.threads.is_some() || self.pixel)
                 && self.mesh.is_none()
@@ -1383,6 +1394,10 @@ impl Shader {
             super::bitcode::heap_root::words_at_root(&mut self.m, root);
         }
         self.m.rename_calls(&RING_CALLS);
+        // (behind the passes: what they left is what runs)
+        if self.coherent_views && !self.m.reads_written_views() {
+            self.m.views_not_coherent();
+        }
         // `LARP_MESH_LS32`: behind every pass over the code, before what is declared about it (the
         // thread count among it).
         self.try_fold_mesh_wave32();
@@ -1834,6 +1849,9 @@ impl Shader {
 
         // dxil-spirv's structurizer (vkd3d-proton v3.1-83 and later) takes
         // the module as the lowering made it, once every loop has one latch.
+        if super::lower::join_edges() {
+            self.m.skip_empty_edges();
+        }
         self.m.single_latches();
         self.m.shape_loops();
         let bitcode = self.m.write();

@@ -40,7 +40,14 @@ struct Ran {
     wasted: usize,
 }
 
+thread_local! {
+    /// Whether the lists have rooms for rows that are carried beside the drawing.
+    static ROOMS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static CARRIED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 struct AtOnce {
+    carrier: Arc<super::super::carry::Carrier>,
     gpu: Arc<Gpu>,
     ran: Arc<Mutex<Ran>>,
     open: Mutex<HashMap<usize, (ID3D12CommandAllocator, Instant)>>,
@@ -48,6 +55,18 @@ struct AtOnce {
 }
 
 impl Lists for AtOnce {
+    fn room(&self, bytes: u64) -> Option<Room> {
+        ROOMS.get().then(|| self.carrier.room(bytes)).flatten()
+    }
+    fn carry(&self, load: Load, token: usize) {
+        assert_eq!(self.ran.lock().unwrap().tokens.last(), Some(&token), "behind the list that filled the room");
+        CARRIED.set(CARRIED.get() + 1);
+        let mapper = super::super::mapper::Mapper::new(&self.gpu.device).unwrap();
+        super::super::mapper::tests::before(&self.gpu.device, &self.gpu.queue);
+        let n = self.carrier.send(&self.gpu.queue, &mapper, &load).unwrap();
+        // SAFETY: a fence that lives.
+        unsafe { self.carrier.fence().SetEventOnCompletion(n, Default::default()) }.unwrap();
+    }
     fn open(&self, compute: bool) -> Result<Open, String> {
         let kind = if compute { D3D12_COMMAND_LIST_TYPE_COMPUTE } else { D3D12_COMMAND_LIST_TYPE_DIRECT };
         // SAFETY: plain creations.
@@ -234,7 +253,7 @@ impl Desk {
             Duration::from_secs(20),
         );
         let ran = Arc::new(Mutex::new(Ran::default()));
-        let lists = AtOnce { gpu: gpu.clone(), ran: ran.clone(), open: Mutex::default(), next: AtomicUsize::new(0) };
+        let lists = AtOnce { carrier: Arc::new(super::super::carry::Carrier::new(&gpu.device).unwrap()), gpu: gpu.clone(), ran: ran.clone(), open: Mutex::default(), next: AtomicUsize::new(0) };
         let r = Arc::new(Renderer::new(&gpu.device, engine, space, textures, views, programs, Arc::new(lists)).expect("the renderer"));
         let ctx = m.take(CONTEXT);
         put(ctx + at::STATUS, m.take(4));
@@ -1215,6 +1234,16 @@ fn a_texture_of_the_files_keeps_what_is_not_copied_over() {
 /// reads it; so is a level of any texture for an item of the engine's.
 #[test]
 fn the_titles_processor_finds_what_the_card_wrote() {
+    for beside in [false, true] {
+        ROOMS.set(beside);
+        CARRIED.set(0);
+        finds_what_the_card_wrote();
+        assert_eq!(CARRIED.get(), if beside { 2 } else { 0 });
+    }
+    ROOMS.set(false);
+}
+
+fn finds_what_the_card_wrote() {
     use windows::Win32::System::Memory::*;
     let Some(mut d) = Desk::new("in place", &[], &[]) else { return };
     // SAFETY: memory of our own, given back below.

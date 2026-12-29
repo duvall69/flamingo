@@ -995,8 +995,8 @@ export const segmentedTitleControls: Record<string, SegmentedOption[]> = {
     { value: 'off', label: 'Off' },
   ],
   ray_regeneration_shadows: [
-    { value: 'default', label: 'On', matches: ['default', 'on'] },
-    { value: 'off', label: 'Off' },
+    { value: 'on', label: 'On' },
+    { value: 'default', label: 'Off', matches: ['default', 'off'] },
   ],
   ray_regeneration_light: [
     { value: 'default', label: 'On', matches: ['default', 'on'] },

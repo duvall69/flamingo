@@ -114,6 +114,8 @@ mod partial_wave_tests;
 /// group barrier in a loop and for several returning LDS counter atomics (LarpCity #6131).
 #[cfg(test)]
 mod buffer_tests;
+#[cfg(test)]
+mod loop_exit_tests;
 pub(crate) mod by_hash;
 pub use by_hash::{classifier_uint, code_key, rules_for};
 pub mod sites;
@@ -645,6 +647,11 @@ pub fn set_host_rx_9000(vendor: u32, device: u32) -> bool {
     let selected = rx_9000_device(vendor, device);
     RX_9000.store(selected, std::sync::atomic::Ordering::Relaxed);
     selected
+}
+
+/// Whether the host card is one of [`set_host_rx_9000`]'s.
+pub(crate) fn host_rx_9000() -> bool {
+    RX_9000.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// The lowering and clean-up passes that run before DXIL is written.
@@ -1480,6 +1487,33 @@ thread_local! {
     /// Why the last [`translate_built`] on this thread left its killed lanes leaving at the
     /// kill, if it did ([`live_quads_fell_back`]).
     static FELL_BACK: std::cell::Cell<Option<ShaderError>> = const { std::cell::Cell::new(None) };
+    static PLACEMENT_SKIP: std::cell::Cell<Option<(u64, PlacementSkip)>> = const { std::cell::Cell::new(None) };
+    static PLACEMENT_AUDIT: std::cell::RefCell<Option<Vec<Result<(), String>>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Why a program's repeated values were left where they were (`bitcode/opt/values.rs`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlacementSkip {
+    LoopLimit,
+    Pressure { before: usize, after: usize },
+}
+
+/// Checks all placements retained during this offline translation, including retries.
+/// An empty list means no placement was kept. Keeps the enclosing scope on panic.
+pub fn audit_placement<R>(run: impl FnOnce() -> R) -> (R, Vec<Result<(), String>>) {
+    struct Restore(Option<Vec<Result<(), String>>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PLACEMENT_AUDIT.replace(self.0.take());
+        }
+    }
+    let _restore = Restore(PLACEMENT_AUDIT.replace(Some(Vec::new())));
+    (run(), PLACEMENT_AUDIT.take().unwrap())
+}
+
+/// Takes the most recent skip, for an offline translator's report.
+pub fn take_placement_skip() -> Option<(u64, PlacementSkip)> {
+    PLACEMENT_SKIP.take()
 }
 
 /// Whether the last translation on this thread fell back to killed lanes leaving at the kill,

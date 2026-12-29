@@ -60,6 +60,8 @@ pub enum Target {
     FrameGeneration,
     /// What generates them (`larp_gpu::dlssfg`): 1 DLSS, 2 FSR.
     FrameGenerator,
+    /// FSR's are made on a compute queue, beside the title's drawing.
+    FrameGenerationParallel,
     /// AMD's Ray Regeneration: 0 at the size that is drawn, 1 at half of it each way; and whether it cleans surfaces' reflections, and the water's.
     RayRegenerationQuality,
     RayRegenerationReflections,
@@ -152,7 +154,9 @@ impl Target {
             Target::Sharpening => Some("0.2"),
             Target::RayReconstruction => Some("off"),
             Target::RayRegenerationQuality => Some("quality"),
-            Target::RayRegenerationReflections | Target::RayRegenerationWater | Target::RayRegenerationShadows | Target::RayRegenerationLight => Some("on"),
+            Target::RayRegenerationReflections | Target::RayRegenerationWater | Target::RayRegenerationLight => Some("on"),
+            // (The game blends its distant shadows over frames itself, and they come out firmer and steadier than cleaned.)
+            Target::RayRegenerationShadows => Some("off"),
             Target::NeuralRendering => Some("off"),
             Target::NeuralRenderingScale => Some("100%"),
             Target::Sharpener => Some("rcas"),
@@ -160,8 +164,9 @@ impl Target {
             Target::FrameWarp => Some("off"),
             Target::FrameGeneration => Some("off"),
             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
+            Target::FrameGenerationParallel => Some("off"),
             Target::TextureDetail => Some("full"),
-            Target::SunShadowSharpness => Some("100"),
+            Target::SunShadowSharpness => Some("200"),
             Target::FirstPerson => Some("off"),
             Target::FirstPersonFov => Some("game"),
             // (The blur of what is out of focus flickers with programs made from source: `ScreenEffect::by_default`.)
@@ -215,6 +220,7 @@ impl Target {
             | Target::NeuralRenderingScale
             | Target::FrameGeneration
             | Target::FrameGenerator
+            | Target::FrameGenerationParallel
             | Target::TextureDetail
             | Target::SunShadowSharpness
             | Target::FirstPerson
@@ -911,6 +917,16 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("dlss", 1.0), c("fsr", 2.0)],
         when: When::Now,
         env: Some("LARP_FRAME_GENERATOR"),
+    },
+    Setting {
+        key: "frame_generation_parallel",
+        page: Page::Picture,
+        label: "Frame generation in parallel",
+        about: "FSR frame generation: the card makes the pictures between while it draws the next frame, instead of stopping for them. Can raise the frame rate; can show pictures a little later.",
+        target: Target::FrameGenerationParallel,
+        choices: &[c("off", 0.0), c("on", 1.0)],
+        when: When::Now,
+        env: Some("LARP_FRAME_GENERATION_PARALLEL"),
     },
     Setting {
         key: "reflex",

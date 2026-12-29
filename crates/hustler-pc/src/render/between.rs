@@ -36,6 +36,9 @@ pub(crate) struct Newest<'a> {
     pub(crate) follows: bool,
     /// What its upscaler was told of it, if there was one.
     pub(crate) inputs: Option<&'a super::framegen::Inputs>,
+    /// The picture is a copy that stays as it is until the frame was shown, in the state shaders other than pixel shaders read it in. (Else it is the
+    /// engine's own, which is so only in the present's list.)
+    pub(crate) kept: bool,
 }
 
 /// Whoever makes them. [`wanted`] says who that is.
@@ -44,11 +47,16 @@ pub(crate) trait Between: Send {
     /// nobody.
     fn each(&mut self) -> usize;
 
+    /// They are to be made beside the engine's drawing, on a compute queue ([`super::screen`]), from the next picture on.
+    fn beside(&self) -> bool {
+        false
+    }
+
     /// Records what makes them: those between the picture there was last and this one go into `into`, the oldest first. Whether they are to be shown;
     /// if not, the engine's is shown alone.
     ///
     /// # Safety
-    /// `list` is open, and runs on the engine's graphics queue behind what drew the picture. All textures are at home (`layouts.rs`), and are left
+    /// `list` is open, and runs on the engine's graphics queue behind what drew the picture, or on a compute queue if it is [`Self::beside`]. All textures are at home (`layouts.rs`), and are left
     /// there. What else the list uses is kept until it has run.
     unsafe fn make(&mut self, list: &ID3D12GraphicsCommandList7, newest: &Newest, into: &[ID3D12Resource]) -> Result<bool, String>;
 }
@@ -188,7 +196,7 @@ impl Kept {
     }
 }
 
-fn texture(device: &ID3D12Device, [width, height]: [u32; 2], format: DXGI_FORMAT, flags: D3D12_RESOURCE_FLAGS) -> Result<ID3D12Resource, String> {
+pub(super) fn texture(device: &ID3D12Device, [width, height]: [u32; 2], format: DXGI_FORMAT, flags: D3D12_RESOURCE_FLAGS) -> Result<ID3D12Resource, String> {
     let desc = D3D12_RESOURCE_DESC1 {
         Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
         Width: width.into(),
@@ -215,12 +223,14 @@ fn texture(device: &ID3D12Device, [width, height]: [u32; 2], format: DXGI_FORMAT
 /// A frame that is on its way to the window.
 #[derive(Clone, Copy)]
 pub(super) struct Waiting {
+    /// No other frame of the run has it.
+    pub(super) id: u64,
     pub(super) number: u64,
     /// Its place in [`Kept::frames`].
     pub(super) at: usize,
     /// How many pictures it has, the engine's as the last.
     pub(super) pictures: usize,
-    /// The card has made them when the present's fence is there.
+    /// The card has made them when the fence of what finishes them is there: the present's, or that of what is made beside it.
     pub(super) made: u64,
 }
 

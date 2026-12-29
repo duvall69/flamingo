@@ -192,7 +192,13 @@ pub(crate) fn failed(why: &str) {
 /// A camera that stands still, for tests of who makes pictures.
 #[cfg(test)]
 pub(super) fn recorded_standing(list: u64, copies: Arc<Copies>, said: Said) {
-    let matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    recorded_ahead(list, copies, said, 0.0);
+}
+
+/// One that has gone so far ahead.
+#[cfg(test)]
+pub(super) fn recorded_ahead(list: u64, copies: Arc<Copies>, said: Said, ahead: f32) {
+    let matrix = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, -ahead, 1.0]];
     let camera = Camera { matrix, near: 0.1, far: 1000.0, fov_degrees: said.fov.to_degrees(), aspect: 16.0 / 9.0 };
     held(&PENDING).push((list, Inputs { copies, said, camera: Some(camera) }));
     ANY.store(true, Relaxed);

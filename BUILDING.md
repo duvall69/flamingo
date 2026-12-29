@@ -50,7 +50,7 @@ Flamingo\
 The updater (its icon, `apps/updater/icon.res`, is the launcher's through `rc`) is `target\release\Flamingo-Update.exe` with that folder behind it, but without `flamingo-portable.txt`:
 
 ```
-Flamingo-Update.exe --pack FOLDER Flamingo-1.0.1-Update.exe
+Flamingo-Update.exe --pack FOLDER Flamingo-1.0.2-Update.exe
 ```
 
 Everything else is made or fetched on the player's PC. Never pass on a folder that has been used: it then holds programs made from a copy of the game.

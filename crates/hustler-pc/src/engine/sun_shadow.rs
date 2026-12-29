@@ -15,8 +15,8 @@ const LENGTH: usize = 8;
 const FACTOR: usize = 0x0615_BE20;
 const ITS_OWN: u32 = 0x3C0E_FA35;
 
-/// If nobody chooses: the engine's own. (CoinTosser has a sun of an eighth of the size.)
-const USUAL: f64 = 1.0;
+/// If nobody chooses: a sun half as wide as the engine's. (CoinTosser has one of an eighth of the size.)
+const USUAL: f64 = 2.0;
 /// (Never nothing: the engine divides by the width.)
 const MOST: f64 = 20.0;
 

@@ -2,6 +2,7 @@
 use windows::Win32::Graphics::Direct3D::ID3DBlob;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::core::Interface;
 
 use super::pipelines::tests::compiled;
 use super::testgpu::{Gpu, committed};
@@ -553,4 +554,271 @@ fn whether_a_new_list_still_refuses_by_tiles() {
     }
     let said = gpu.complaints();
     println!("{} complaints{}", said.len(), said.first().map_or(String::new(), |s| format!(": {s}")));
+}
+
+/// What the end of one list and the beginning of the next cost, as many as a heavy frame has: in one list, in lists of one call, in the calls and
+/// signals of a frame, and those with the clock's timestamps in each.
+#[test]
+#[ignore = "a measurement"]
+fn what_lists_cost() {
+    const LISTS: usize = 125;
+    const CALLS: usize = 21;
+    let Some(gpu) = Gpu::get() else { return };
+    let d = &gpu.device;
+    let Some(code) = compiled(
+        "cs_6_6",
+        "RWStructuredBuffer<uint> o : register(u0); [numthreads(8, 8, 1)] void main(uint3 i : SV_DispatchThreadID) { uint v = i.x * 3 + i.y; [loop] for (uint n = 0; n < 60; n++) v = v * 1664525 + 1013904223; o[(i.x + i.y * 512) & 16383] = v; }",
+    ) else {
+        return;
+    };
+    let root = signature(d);
+    // SAFETY: plain creations and lists of our own, run to their end before anything goes.
+    unsafe {
+        let mut desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+            pRootSignature: std::mem::ManuallyDrop::new(Some(root.clone())),
+            CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+            ..Default::default()
+        };
+        let pso: ID3D12PipelineState = d.CreateComputePipelineState(&desc).unwrap();
+        std::mem::ManuallyDrop::drop(&mut desc.pRootSignature);
+        let buffer = committed(d, D3D12_HEAP_TYPE_DEFAULT, 65536, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        let answers = committed(d, D3D12_HEAP_TYPE_READBACK, 65536, D3D12_RESOURCE_FLAG_NONE);
+        let mut marks: Option<ID3D12QueryHeap> = None;
+        d.CreateQueryHeap(&D3D12_QUERY_HEAP_DESC { Type: D3D12_QUERY_HEAP_TYPE_TIMESTAMP, Count: 512, NodeMask: 0 }, &mut marks).unwrap();
+        let marks = marks.unwrap();
+        let heap: ID3D12DescriptorHeap = d
+            .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
+                Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                NumDescriptors: 1000,
+                Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                ..Default::default()
+            })
+            .unwrap();
+        let rate = gpu.queue.GetTimestampFrequency().unwrap() as f64 / 1e6;
+        let new_list = || -> (ID3D12CommandAllocator, ID3D12GraphicsCommandList7) {
+            let a: ID3D12CommandAllocator = d.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
+            let l: ID3D12GraphicsCommandList = d.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &a, None).unwrap();
+            (a, l.cast().unwrap())
+        };
+        let ways = |sync, access| (sync, access, D3D12_BARRIER_LAYOUT_UNDEFINED);
+        let any = ways(D3D12_BARRIER_SYNC_ALL, D3D12_BARRIER_ACCESS_COMMON);
+        let begin = |l: &ID3D12GraphicsCommandList7| {
+            l.SetDescriptorHeaps(&[Some(heap.clone())]);
+            l.SetComputeRootSignature(&root);
+            l.SetPipelineState(&pso);
+            l.SetComputeRootUnorderedAccessView(0, buffer.GetGPUVirtualAddress());
+        };
+        // Four dispatches with a wait behind each: about what a list of the engine's of medium size takes.
+        let work = |l: &ID3D12GraphicsCommandList7| {
+            for _ in 0..4 {
+                l.Dispatch(64, 64, 1);
+                all(l, any, any, None, true);
+            }
+        };
+        let fence: ID3D12Fence = d.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+        let between: ID3D12Fence = d.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+        let (mut n, mut m) = (0u64, 0u64);
+        for round in 0..3 {
+            for (name, single, calls, signals, clock) in [
+                ("one list", true, 1, false, false),
+                ("lists of one call", false, 1, false, false),
+                ("lists in the calls of a frame", false, CALLS, false, false),
+                ("the same with signals between", false, CALLS, true, false),
+                ("the same with the clock", false, CALLS, true, true),
+            ] {
+                let mut times = Vec::new();
+                for _ in 0..12 {
+                    let mut keep = Vec::new();
+                    let (first, last) = (new_list(), new_list());
+                    first.1.EndQuery(&marks, D3D12_QUERY_TYPE_TIMESTAMP, 0);
+                    first.1.Close().unwrap();
+                    last.1.EndQuery(&marks, D3D12_QUERY_TYPE_TIMESTAMP, 1);
+                    last.1.ResolveQueryData(&marks, D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, &answers, 0);
+                    last.1.Close().unwrap();
+                    keep.push(first);
+                    if single {
+                        let l = new_list();
+                        begin(&l.1);
+                        (0..LISTS).for_each(|_| work(&l.1));
+                        l.1.Close().unwrap();
+                        keep.push(l);
+                    } else {
+                        for i in 0..LISTS as u32 {
+                            let l = new_list();
+                            begin(&l.1);
+                            if clock {
+                                l.1.EndQuery(&marks, D3D12_QUERY_TYPE_TIMESTAMP, 2 + 2 * i);
+                            }
+                            work(&l.1);
+                            if clock {
+                                l.1.EndQuery(&marks, D3D12_QUERY_TYPE_TIMESTAMP, 3 + 2 * i);
+                                l.1.ResolveQueryData(&marks, D3D12_QUERY_TYPE_TIMESTAMP, 2 + 2 * i, 2, &answers, 16 + 16 * u64::from(i));
+                            }
+                            l.1.Close().unwrap();
+                            keep.push(l);
+                        }
+                    }
+                    keep.push(last);
+                    let lists: Vec<Option<ID3D12CommandList>> = keep.iter().map(|l| Some(l.1.cast().unwrap())).collect();
+                    // (Everything is there before the card begins: what is told is the card's own.)
+                    n += 1;
+                    let gate: ID3D12Fence = d.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap();
+                    gpu.queue.Wait(&gate, 1).unwrap();
+                    for part in lists.chunks(lists.len().div_ceil(calls)) {
+                        gpu.queue.ExecuteCommandLists(part);
+                        if signals {
+                            m += 1;
+                            gpu.queue.Signal(&between, m).unwrap();
+                        }
+                    }
+                    gpu.queue.Signal(&fence, n).unwrap();
+                    gate.Signal(1).unwrap();
+                    fence.SetEventOnCompletion(n, Default::default()).unwrap();
+                    let mut p = std::ptr::null_mut();
+                    answers.Map(0, None, Some(&mut p)).unwrap();
+                    let at = std::slice::from_raw_parts(p.cast::<u64>(), 2 + 2 * LISTS);
+                    let whole = (at[1] - at[0]) as f64 / rate;
+                    let gaps: u64 = if clock { (1..LISTS).map(|i| at[2 + 2 * i].saturating_sub(at[1 + 2 * i])).sum() } else { 0 };
+                    times.push((whole, gaps as f64 / rate));
+                    answers.Unmap(0, None);
+                }
+                times.sort_by(|a, b| a.0.total_cmp(&b.0));
+                println!("round {round}: {name}: {:.0} us, the least {:.0}; the clock tells of {:.0} us between lists", times[6].0, times[0].0, times[6].1);
+            }
+        }
+    }
+}
+
+/// What rows for the title's processor cost the graphics queue: carried by it, and carried by the card's copy engine from a buffer of the card's.
+#[test]
+#[ignore = "a measurement"]
+fn what_rows_for_the_processor_cost() {
+    const MANY: usize = 28;
+    let Some(gpu) = Gpu::get() else { return };
+    let d = &gpu.device;
+    let Some(code) = compiled(
+        "cs_6_6",
+        "RWStructuredBuffer<uint> o : register(u0); [numthreads(8, 8, 1)] void main(uint3 i : SV_DispatchThreadID) { uint v = i.x * 3 + i.y; [loop] for (uint n = 0; n < 60; n++) v = v * 1664525 + 1013904223; o[(i.x + i.y * 512) & 16383] = v; }",
+    ) else {
+        return;
+    };
+    let root = signature(d);
+    // SAFETY: plain creations and lists of our own, run to their end before anything goes.
+    unsafe {
+        let mut desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+            pRootSignature: std::mem::ManuallyDrop::new(Some(root.clone())),
+            CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+            ..Default::default()
+        };
+        let pso: ID3D12PipelineState = d.CreateComputePipelineState(&desc).unwrap();
+        std::mem::ManuallyDrop::drop(&mut desc.pRootSignature);
+        let buffer = committed(d, D3D12_HEAP_TYPE_DEFAULT, 65536, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        let answers = committed(d, D3D12_HEAP_TYPE_READBACK, 65536, D3D12_RESOURCE_FLAG_NONE);
+        let small = D3D12_RESOURCE_DESC1 {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Width: 384,
+            Height: 216,
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            Format: DXGI_FORMAT_R8G8B8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+            ..Default::default()
+        };
+        let textures: Vec<ID3D12Resource> = (0..MANY)
+            .map(|_| {
+                let mut r: Option<ID3D12Resource> = None;
+                let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() };
+                let home = D3D12_BARRIER_LAYOUT_COMMON;
+                let d: ID3D12Device10 = d.cast().unwrap();
+                d.CreateCommittedResource3(&heap, D3D12_HEAP_FLAG_NONE, &small, home, None, None, None, &mut r).unwrap();
+                r.unwrap()
+            })
+            .collect();
+        let each = 384 * 4 * 216u64;
+        let step = each.next_multiple_of(65536);
+        let whole = step * MANY as u64;
+        let (rows, staged) = (committed(d, D3D12_HEAP_TYPE_READBACK, whole, D3D12_RESOURCE_FLAG_NONE), committed(d, D3D12_HEAP_TYPE_DEFAULT, whole, D3D12_RESOURCE_FLAG_NONE));
+        let mut marks: Option<ID3D12QueryHeap> = None;
+        d.CreateQueryHeap(&D3D12_QUERY_HEAP_DESC { Type: D3D12_QUERY_HEAP_TYPE_TIMESTAMP, Count: 4, NodeMask: 0 }, &mut marks).unwrap();
+        let marks = marks.unwrap();
+        let rate = gpu.queue.GetTimestampFrequency().unwrap() as f64 / 1e6;
+        let copier: ID3D12CommandQueue = d.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC { Type: D3D12_COMMAND_LIST_TYPE_COPY, ..Default::default() }).unwrap();
+        let list = |kind| -> (ID3D12CommandAllocator, ID3D12GraphicsCommandList7) {
+            let a: ID3D12CommandAllocator = d.CreateCommandAllocator(kind).unwrap();
+            let l: ID3D12GraphicsCommandList = d.CreateCommandList(0, kind, &a, None).unwrap();
+            (a, l.cast().unwrap())
+        };
+        let any = (D3D12_BARRIER_SYNC_ALL, D3D12_BARRIER_ACCESS_COMMON, D3D12_BARRIER_LAYOUT_UNDEFINED);
+        let work = |l: &ID3D12GraphicsCommandList7| {
+            l.SetComputeRootSignature(&root);
+            l.SetPipelineState(&pso);
+            l.SetComputeRootUnorderedAccessView(0, buffer.GetGPUVirtualAddress());
+            for _ in 0..300 {
+                l.Dispatch(64, 64, 1);
+                all(l, any, any, None, true);
+            }
+        };
+        let (fence, told, came): (ID3D12Fence, ID3D12Fence, ID3D12Fence) =
+            (d.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap(), d.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap(), d.CreateFence(0, D3D12_FENCE_FLAG_NONE).unwrap());
+        let mut n = 0u64;
+        for round in 0..3 {
+            for how in ["no rows", "rows by the graphics queue", "rows by the copy engine"] {
+                let mut times = Vec::new();
+                for _ in 0..15 {
+                    n += 1;
+                    let (first, then, beside) = (list(D3D12_COMMAND_LIST_TYPE_DIRECT), list(D3D12_COMMAND_LIST_TYPE_DIRECT), list(D3D12_COMMAND_LIST_TYPE_COPY));
+                    first.1.EndQuery(&marks, D3D12_QUERY_TYPE_TIMESTAMP, 0);
+                    work(&first.1);
+                    if how != "no rows" {
+                        let onto = if how == "rows by the graphics queue" { &rows } else { &staged };
+                        for (i, t) in textures.iter().enumerate() {
+                            let lent = |r: &ID3D12Resource| std::mem::transmute_copy(r);
+                            let from = D3D12_TEXTURE_COPY_LOCATION {
+                                pResource: lent(t),
+                                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                            };
+                            let footprint = D3D12_SUBRESOURCE_FOOTPRINT { Format: DXGI_FORMAT_R8G8B8A8_UNORM, Width: 384, Height: 216, Depth: 1, RowPitch: 1536 };
+                            let to = D3D12_TEXTURE_COPY_LOCATION {
+                                pResource: lent(onto),
+                                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT { Offset: step * i as u64, Footprint: footprint } },
+                            };
+                            first.1.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+                        }
+                        all(&first.1, any, any, None, true);
+                    }
+                    first.1.Close().unwrap();
+                    work(&then.1);
+                    then.1.EndQuery(&marks, D3D12_QUERY_TYPE_TIMESTAMP, 1);
+                    then.1.ResolveQueryData(&marks, D3D12_QUERY_TYPE_TIMESTAMP, 0, 2, &answers, 0);
+                    then.1.Close().unwrap();
+                    beside.1.CopyBufferRegion(&rows, 0, &staged, 0, whole);
+                    beside.1.Close().unwrap();
+                    gpu.queue.ExecuteCommandLists(&[Some(first.1.cast().unwrap())]);
+                    gpu.queue.Signal(&told, n).unwrap();
+                    if how == "rows by the copy engine" {
+                        copier.Wait(&told, n).unwrap();
+                        copier.ExecuteCommandLists(&[Some(beside.1.cast().unwrap())]);
+                    }
+                    copier.Signal(&came, n).unwrap();
+                    gpu.queue.ExecuteCommandLists(&[Some(then.1.cast().unwrap())]);
+                    gpu.queue.Signal(&fence, n).unwrap();
+                    told.SetEventOnCompletion(n, Default::default()).unwrap();
+                    let began = std::time::Instant::now();
+                    came.SetEventOnCompletion(n, Default::default()).unwrap();
+                    let late = began.elapsed().as_secs_f64() * 1e6;
+                    fence.SetEventOnCompletion(n, Default::default()).unwrap();
+                    let mut p = std::ptr::null_mut();
+                    answers.Map(0, None, Some(&mut p)).unwrap();
+                    let at = std::slice::from_raw_parts(p.cast::<u64>(), 2);
+                    times.push(((at[1] - at[0]) as f64 / rate, late));
+                    answers.Unmap(0, None);
+                }
+                times.sort_by(|a, b| a.0.total_cmp(&b.0));
+                println!("round {round}: {how}: the graphics queue {:.0} us (the least {:.0}); the rows there {:.0} us after it", times[7].0, times[0].0, times[7].1);
+            }
+        }
+    }
 }

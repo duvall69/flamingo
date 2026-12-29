@@ -25,6 +25,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::Interface;
 
+use super::carry::{Carrier, Load, Room};
 use super::clock;
 use super::files::word;
 use super::labels;
@@ -57,6 +58,8 @@ pub(crate) enum Order {
     Write { address: u64, value: u64 },
     /// The same for a word nobody waits for: it may be late.
     Note { address: u64, value: u32 },
+    /// Carry what the lists before filled a room with to the title's memory. What comes behind is told of when it is there.
+    Carry(Load),
 }
 
 /// The most a thread sleeps on a word before it looks again by itself (milliseconds): should nobody wake it, that costs a moment and not the game.
@@ -160,6 +163,8 @@ struct Going {
     ran: Vec<(usize, Vec<u64>)>,
     notes: Vec<(u64, u32)>,
     signalled: u64,
+    /// The last rows that were carried from here ([`Carrier::send`]).
+    carried: u64,
 }
 
 /// What happens when a queue has come to signal `n`.
@@ -170,6 +175,8 @@ struct Landing {
     notes: Vec<(u64, u32)>,
     word: Arc<Word>,
     value: u64,
+    /// Nor before these rows are there.
+    carried: u64,
 }
 
 /// One of the card's queues.
@@ -213,6 +220,7 @@ pub(crate) struct Submission {
     /// Whether there are more of the first kind since [`Self::make_ready`] looked.
     more: (Mutex<bool>, Condvar),
     cards: [Card; QUEUES],
+    carrier: Arc<Carrier>,
     signals: Signals,
     pub(crate) counts: Counts,
 }
@@ -238,6 +246,7 @@ impl Submission {
             free: Default::default(),
             ready: Default::default(),
             more: Default::default(),
+            carrier: Arc::new(Carrier::new(device)?),
             signals: Signals::new(device)?,
             counts: Counts::default(),
         })
@@ -294,9 +303,16 @@ impl Submission {
                 Order::Write { address, value } => {
                     self.flush(which, &mut g);
                     labels::went("writes", which, address, value);
-                    self.signals.write(&card.queue, address, value);
+                    self.signals.write(&card.queue, address, value, g.carried);
                 }
                 Order::Note { address, value } => g.notes.push((address, value)),
+                Order::Carry(load) => {
+                    self.flush(which, &mut g);
+                    // (If that fails the device is gone, and the next call says it.)
+                    if let Ok(n) = self.carrier.send(&card.queue, &self.mapper, &load) {
+                        g.carried = n;
+                    }
+                }
             }
         }
     }
@@ -332,7 +348,7 @@ impl Submission {
         let n = g.signalled;
         labels::went("ends", which, word.address(), value);
         let (ran, notes) = (std::mem::take(&mut g.ran), std::mem::take(&mut g.notes));
-        lock(&card.landing).push_back(Landing { n, ran, notes, word: word.clone(), value });
+        lock(&card.landing).push_back(Landing { n, ran, notes, word: word.clone(), value, carried: g.carried });
         self.counts.signals.fetch_add(1, Relaxed);
         // SAFETY: the queue's own fence. (If it fails the device is gone, and the next call says it.)
         let _ = unsafe { card.queue.Signal(&card.done, n) };
@@ -345,16 +361,18 @@ impl Submission {
     }
 
     /// Does what waited for the card, as far as it has come. How far that is.
-    pub(crate) fn land(&self) -> [u64; QUEUES] {
+    /// (Last how far the copies are.)
+    pub(crate) fn land(&self) -> [u64; QUEUES + 1] {
         // SAFETY: plain queries. (A device that is gone says all ones: nothing of it matters any more.)
-        let done = std::array::from_fn(|which| unsafe { self.cards[which].done.GetCompletedValue() });
+        let done: [u64; QUEUES] = std::array::from_fn(|which| unsafe { self.cards[which].done.GetCompletedValue() });
+        let carried = self.carrier.done();
         // (Behind that: a batch that is through finds the words it wrote in memory before its own is.)
-        self.signals.look();
+        self.signals.look(carried);
         for (card, &done) in self.cards.iter().zip(&done) {
             loop {
                 let l = {
                     let mut landing = lock(&card.landing);
-                    if landing.front().is_none_or(|l| l.n > done) {
+                    if landing.front().is_none_or(|l| l.n > done || l.carried > carried) {
                         break;
                     }
                     landing.pop_front().expect("just seen")
@@ -375,14 +393,16 @@ impl Submission {
                 l.word.reached(l.value);
             }
         }
-        done
+        let mut all = [carried; QUEUES + 1];
+        all[..QUEUES].copy_from_slice(&done);
+        all
     }
 
     /// Follows the queues until the process ends.
     pub(crate) fn work(&self) {
         // SAFETY: this thread's own. (The engine's threads wait for what it writes.)
         let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
-        let fences: [Option<ID3D12Fence>; QUEUES] = std::array::from_fn(|which| Some(self.cards[which].done.clone()));
+        let fences: [Option<ID3D12Fence>; QUEUES + 1] = std::array::from_fn(|which| Some(self.cards.get(which).map_or(self.carrier.fence(), |c| &c.done).clone()));
         let mut gone = false;
         loop {
             let done = self.land();
@@ -399,7 +419,7 @@ impl Submission {
                 self.device.SetEventOnMultipleFenceCompletion(
                     fences.as_ptr(),
                     next.as_ptr(),
-                    QUEUES as u32,
+                    fences.len() as u32,
                     D3D12_MULTIPLE_FENCE_WAIT_FLAG_ANY,
                     self.signals.wake.0,
                 )
@@ -493,7 +513,7 @@ impl Submission {
              when wanted, {:.1} ms; the card was \
              through with one {} ms after its beginning at the latest since the last line, {open} are begun now, the oldest {} ms ago; {} \
              never ran because the engine's list began anew, {} had none to run in, {} of the wrong kind; {}; the engine's threads waited for a queue {} times \
-             (over at once + soon + woken + not woken), {:.0} ms asleep in all",
+             (over at once + soon + woken + not woken), {:.0} ms asleep in all; {}",
             all(&c.ran),
             all(&c.calls),
             n(&c.microseconds) as f64 / 1000.0,
@@ -509,11 +529,23 @@ impl Submission {
             self.signals.line(),
             all(&WAITS),
             n(&SLEPT) as f64 / 1000.0,
+            self.carrier.line(),
         )
     }
 }
 
 impl Lists for Submission {
+    fn room(&self, bytes: u64) -> Option<Room> {
+        self.carrier.room(bytes)
+    }
+
+    fn carry(&self, load: Load, token: usize) {
+        // SAFETY: the list a context of the engine's has open.
+        if let Some(list) = unsafe { objects::List::at(token) } {
+            list.put(Order::Carry(load));
+        }
+    }
+
     fn through(&self, when: Instant) -> bool {
         Submission::through(self, when)
     }
@@ -617,6 +649,8 @@ struct Late {
     fence: ID3D12Fence,
     /// The card writes it: the memory follows the fence. Else a queue waits for one that nobody was seen to write: the fence follows the memory.
     by_card: bool,
+    /// The memory follows when these rows are there too.
+    carried: u64,
 }
 
 /// The words the engine's queues wait for each other with, by address.
@@ -678,12 +712,12 @@ impl Signals {
         Some((s.fence.clone(), s.followed))
     }
 
-    fn write(&self, queue: &ID3D12CommandQueue, address: u64, value: u64) {
+    fn write(&self, queue: &ID3D12CommandQueue, address: u64, value: u64, carried: u64) {
         self.writes.fetch_add(1, Relaxed);
         let Some((fence, _)) = self.fence(address, Some(value)) else { return };
         // SAFETY: a fence that lives as long as `self`.
         let _ = unsafe { queue.Signal(&fence, value) };
-        self.is_late(Late { address, value, fence, by_card: true });
+        self.is_late(Late { address, value, fence, by_card: true, carried });
     }
 
     fn wait(&self, queue: &ID3D12CommandQueue, address: u64, value: u64) {
@@ -700,7 +734,7 @@ impl Signals {
         // (One that was set once and for all is waited for again and again.)
         if !followed && !there {
             self.strange.fetch_add(1, Relaxed);
-            self.is_late(Late { address, value, fence, by_card: false });
+            self.is_late(Late { address, value, fence, by_card: false, carried: 0 });
         }
     }
 
@@ -723,15 +757,15 @@ impl Signals {
         self.any.load(Acquire)
     }
 
-    /// Lets memory and fences say the same.
-    fn look(&self) {
+    /// Lets memory and fences say the same. (`carried`: the copies are that far.)
+    fn look(&self, carried: u64) {
         if !self.any_late() {
             return;
         }
         let mut late = lock(&self.late);
         late.retain(|l| {
             // SAFETY: a plain query.
-            if l.by_card && unsafe { l.fence.GetCompletedValue() } < l.value {
+            if l.by_card && (l.carried > carried || unsafe { l.fence.GetCompletedValue() } < l.value) {
                 return true;
             }
             let Some(now) = word(l.address) else {

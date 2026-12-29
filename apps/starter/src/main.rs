@@ -68,8 +68,12 @@ fn made(folder: &Path, program: &Path, game: Option<&Path>) -> Result<(), String
         make("flamingo-tool.exe", &["pc-program".as_ref(), own()?.as_os_str(), program.as_os_str()])?;
     }
     let pack = folder.join("render.pack");
-    if !pack.is_file() {
-        println!("Making the game's shaders for this PC, once. This takes a long time");
+    // (After an update the translator may be another one: what the old one made is made again, from the player's own game as before.)
+    let there = pack.is_file();
+    let ours = || Command::new(folder.join("flamingo-shaders.exe")).arg("same").arg(&pack).current_dir(folder).status().is_ok_and(|s| s.success());
+    if !there || !ours() {
+        let why = if there { "This version makes better shaders: making them again" } else { "Making the game's shaders for this PC" };
+        println!("{why}, once. This takes a long time");
         let exe = own()?;
         make("flamingo-shaders.exe", &["make".as_ref(), exe.parent().unwrap_or(&exe).as_os_str(), pack.as_os_str()])?;
     }

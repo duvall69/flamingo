@@ -73,6 +73,11 @@ fn main() -> ExitCode {
                 _ => ExitCode::FAILURE,
             };
         }
+        // (By its end, for the program that starts the game: 0 is this translator's, 1 is not.)
+        Some("same") if args.len() == 2 => {
+            let note = PathBuf::from(&args[1]).with_extension("pack.txt");
+            return if packmake::is_ours(&text_of(&note)) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        }
         None | Some("help" | "-h" | "--help" | "/?") => {
             println!("{HELP}");
             Ok(())

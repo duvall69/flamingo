@@ -26,6 +26,9 @@ use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
 use windows::core::{BOOL, Interface};
 
+mod beside;
+
+use self::beside::Beside;
 use super::between::{self, Apart, Between, Kept, Newest, Sizes, Steps, Waiting};
 use super::output::{self, Output, Place};
 use super::slow::{self, On};
@@ -42,8 +45,8 @@ use crate::title::get;
 const BUFFERS: u32 = 3;
 /// Presents the card may not be through with. The next one waits.
 const IN_THE_AIR: usize = 8;
-/// Pictures they may draw.
-const SLOTS: u32 = (IN_THE_AIR * (between::MOST + 1)) as u32;
+/// Pictures they may draw, and those that are laid beside them ([`beside`]).
+const SLOTS: u32 = (IN_THE_AIR * (2 * between::MOST + 1)) as u32;
 /// How much of its yellow cast the picture loses (`color_filter`): 0 to 1, the bits of a decimal.
 static LESS_YELLOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -111,6 +114,12 @@ struct State {
     refused: bool,
     /// While it is done.
     apart: Option<Apart>,
+    /// While they are made beside the engine's drawing.
+    beside: Option<Beside>,
+    /// There are no queues for that, and it is not tried again.
+    no_beside: bool,
+    /// Frames that waited so far, for [`Waiting::id`].
+    ids: u64,
     /// Shows them, and is told when there is something to show, or nothing any more. ([`show_in_time`] tells who waits for room.)
     thread: Option<JoinHandle<()>>,
     told: Arc<Condvar>,
@@ -152,6 +161,9 @@ impl Screen {
             between: between::wanted(),
             refused: false,
             apart: None,
+            beside: None,
+            no_beside: false,
+            ids: 0,
             thread: None,
             told: Arc::default(),
             ends: false,
@@ -238,11 +250,11 @@ fn show_in_time(state: &Mutex<State>) {
     let mut s = lock(state);
     let told = s.told.clone();
     while !s.ends {
-        let Some(&Waiting { pictures, made, .. }) = s.first() else {
+        let Some(&Waiting { id, pictures, made, .. }) = s.first() else {
             s = told.wait(s).unwrap_or_else(PoisonError::into_inner);
             continue;
         };
-        let fence = s.air.fence.clone();
+        let fence = s.finishes().clone();
         drop(s);
         let there = wait(&fence, made);
         let began = Instant::now();
@@ -252,7 +264,7 @@ fn show_in_time(state: &Mutex<State>) {
                 pace::sleep((began + step * k as u32).saturating_duration_since(Instant::now()));
             }
             let mut s = lock(state);
-            if s.first().is_none_or(|w| w.made != made) {
+            if s.first().is_none_or(|w| w.id != id) {
                 // (The engine's side did not wait for it: other buffers, or the end.)
                 break;
             }
@@ -303,6 +315,11 @@ impl State {
         let each = if self.refused { 0 } else { self.between.each().min(between::MOST) };
         if (each > 0) != self.apart.is_some() {
             self.turn(each > 0)?;
+        }
+        let beside = each > 0 && self.apart.is_some() && !self.no_beside && self.between.beside();
+        if beside != self.beside.is_some() {
+            self.turn_beside(beside)?;
+            follows = false;
         }
         let frame = frames::so_far() + 1 + self.apart.as_ref().map_or(0, |a| a.waiting.len() as u64);
         // The picture is the one for a bright screen, if there is one (it comes second then); else the first.
@@ -377,9 +394,9 @@ impl State {
             None
         };
         // SAFETY: an open list of ours; the buffer, the pictures (kept with the list) and the panels' sheets live until it has run.
-        let (read, pictures) = unsafe {
+        let (read, pictures, lists) = unsafe {
             if self.apart.is_some() {
-                let newest = Newest { picture: &picture.resource, size: drawn, format, bright: laid.under.bright, follows, inputs: inputs.as_ref() };
+                let newest = Newest { picture: &picture.resource, size: drawn, format, bright: laid.under.bright, follows, inputs: inputs.as_ref(), kept: false };
                 self.finish(&list, n, &newest, &laid, &panes, shot)?
             } else {
                 let turn = chain.swap.GetCurrentBackBufferIndex() as usize;
@@ -400,7 +417,7 @@ impl State {
                     None
                 };
                 barrier(&list, &buffer, now, Use::Shown);
-                (read, 1)
+                (read, 1, None)
             }
         };
         let white = laid.white;
@@ -409,8 +426,11 @@ impl State {
         self.covered += u64::from(over.is_some());
         flight.pictures.extend(over.map(|(t, ..)| t));
         self.air.fly(n, &self.queue)?;
-        let made = self.air.n;
+        let mut made = self.air.n;
         self.sheets.iter_mut().filter(|s| s.until == u64::MAX).for_each(|s| s.until = made);
+        if let (Some(lists), Some(beside)) = (lists, &mut self.beside) {
+            made = beside.fly(lists, &self.air.fence, made)?;
+        }
         if let Some((bytes, footprint)) = read {
             self.air.settle(&self.queue)?;
             match mapped(&bytes) {
@@ -420,7 +440,8 @@ impl State {
         }
         if let Some(apart) = &mut self.apart {
             // (The rest is the thread's.)
-            apart.waiting.push_back(Waiting { number: apart.frames, at: apart.frames as usize % between::FRAMES, pictures, made });
+            self.ids += 1;
+            apart.waiting.push_back(Waiting { id: self.ids, number: apart.frames, at: apart.frames as usize % between::FRAMES, pictures, made });
             apart.frames += 1;
             apart.follows = true;
             self.told.notify_all();
@@ -457,11 +478,33 @@ impl State {
         laid: &Laid,
         panes: &[Arc<Pane>],
     ) -> Result<(), String> {
+        // SAFETY: a plain query.
+        let done = unsafe { self.air.fence.GetCompletedValue() };
+        let done = self.beside.as_mut().map_or(done, |b| b.through(done));
+        // SAFETY: the caller's.
+        unsafe { self.lay_with(list, slot, view, (size, format), laid, panes, done) }
+    }
+
+    /// The same, when the card is through with every panel up to the present `done`.
+    ///
+    /// # Safety
+    /// As [`Pass::draw`].
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn lay_with(
+        &mut self,
+        list: &ID3D12GraphicsCommandList7,
+        slot: usize,
+        view: D3D12_CPU_DESCRIPTOR_HANDLE,
+        (size, format): ([u32; 2], DXGI_FORMAT),
+        laid: &Laid,
+        panes: &[Arc<Pane>],
+        done: u64,
+    ) -> Result<(), String> {
         // SAFETY: the caller's.
         unsafe {
             self.pass.draw(&self.device, list, slot as u32, view, size, format, laid)?;
             for pane in panes {
-                let sheet = Sheet::of(&mut self.sheets, &self.device, pane, laid.white, self.air.fence.GetCompletedValue());
+                let sheet = Sheet::of(&mut self.sheets, &self.device, pane, laid.white, done);
                 let laid = sheet.and_then(|at| self.pass.lay(&self.device, list, format, pane, at));
                 // (The picture is shown without it, then.)
                 if let Err(why) = laid {
@@ -491,9 +534,28 @@ impl State {
         Ok(())
     }
 
+    /// From here on they are made beside the engine's drawing, or in the present's list again.
+    fn turn_beside(&mut self, on: bool) -> Result<(), String> {
+        self.flush()?;
+        self.settle()?;
+        self.beside = on.then(|| Beside::new(&self.device)).transpose().unwrap_or_else(|why| {
+            note(&mut self.whys, why);
+            self.no_beside = true;
+            None
+        });
+        tracing::info!("PC renderer: pictures between the engine's are made {}", if self.beside.is_some() { "beside its drawing" } else { "in the present's list" });
+        Ok(())
+    }
+
+    /// Whose fence says that a frame may be shown.
+    fn finishes(&self) -> &ID3D12Fence {
+        self.beside.as_ref().map_or(&self.air.fence, |b| &b.lays.fence)
+    }
+
     /// Until the card is through with all of the present's.
     fn settle(&mut self) -> Result<(), String> {
         self.air.settle(&self.queue)?;
+        self.beside.as_mut().map_or(Ok(()), Beside::settle)?;
         self.apart.as_mut().map_or(Ok(()), |a| a.air.settle(&a.queue))
     }
 
@@ -513,7 +575,7 @@ impl State {
     }
 
     /// Has the frame's pictures made, and draws each as the window is to show it, in the place whose turn it is. How many it has then, and what is read
-    /// back of the engine's own if `shot`.
+    /// back of the engine's own if `shot`; and the lists of [`Beside`], if it has a part.
     ///
     /// # Safety
     /// As [`Pass::draw`]; `n` is the list's place.
@@ -525,12 +587,19 @@ impl State {
         laid: &Laid,
         panes: &[Arc<Pane>],
         shot: bool,
-    ) -> Result<(Option<(ID3D12Resource, D3D12_SUBRESOURCE_FOOTPRINT)>, usize), String> {
+    ) -> Result<(Read, usize, Option<[usize; 2]>), String> {
         let apart = self.apart.as_mut().ok_or("nothing waits to be shown")?;
         let kept = apart.kept.as_ref().ok_or("nothing waits to be shown")?;
         let at = apart.frames as usize % between::FRAMES;
         // (Its last picture was shown, or there would be no room; the card may still be at it.)
         apart.air.wait(apart.until[at])?;
+        if let Some(mut beside) = self.beside.take() {
+            // SAFETY: the caller's.
+            let done = unsafe { self.finish_beside(&mut beside, list, n, newest, laid, panes, shot) };
+            self.beside = Some(beside);
+            let (read, pictures, lists) = done?;
+            return Ok((read, pictures, Some(lists)));
+        }
         // SAFETY: the caller's; what waits and what makes it stay as long as the card needs them ([`Self::settle`] before they go).
         unsafe {
             let made = self.between.make(list, newest, &kept.into).unwrap_or_else(|why| {
@@ -553,7 +622,64 @@ impl State {
                 barrier(list, target, Use::Target, Use::Home);
             }
             let read = if shot { for_a_file(&self.device, list, &to[into.len()].0, &mut self.whys) } else { None };
-            Ok((read, into.len() + 1))
+            Ok((read, into.len() + 1, None))
+        }
+    }
+
+    /// [`Self::finish`] with the pictures between made and laid by lists of [`Beside`], which are to go to the card behind `list`.
+    ///
+    /// # Safety
+    /// As [`Self::finish`].
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn finish_beside(
+        &mut self,
+        beside: &mut Beside,
+        list: &ID3D12GraphicsCommandList7,
+        n: usize,
+        newest: &Newest,
+        laid: &Laid,
+        panes: &[Arc<Pane>],
+        shot: bool,
+    ) -> Result<(Read, usize, [usize; 2]), String> {
+        let apart = self.apart.as_ref().ok_or("nothing waits to be shown")?;
+        let kept = apart.kept.as_ref().ok_or("nothing waits to be shown")?;
+        let at = apart.frames as usize % between::FRAMES;
+        let (sizes, to, into) = (kept.of, kept.frames[at].clone(), kept.into.clone());
+        // (Panels: what these lists read is not written before they are through, though this one's part is not in `late` yet.)
+        let lists = [beside.makes.open(&self.device)?, beside.lays.open(&self.device)?];
+        let [makes, lays] = [&beside.makes.all[lists[0]].list, &beside.lays.all[lists[1]].list].map(Clone::clone);
+        // SAFETY: the caller's; the copies stay until the frame was shown, and what is written into until the next one's lists, which wait.
+        unsafe {
+            let copy = beside.picture(&self.device, list, at, (newest.picture, newest.size, newest.format))?;
+            let made = self.between.make(&makes, &Newest { picture: &copy, kept: true, ..*newest }, &into).unwrap_or_else(|why| {
+                note(&mut self.whys, format!("pictures between the engine's: {why}"));
+                false
+            });
+            let between = if made { into.len() } else { 0 };
+            if made {
+                let over = match &laid.over {
+                    Some(part) => Some((beside.over(&self.device, list, at, (part.texture, part.format))?, part.format, part.bright)),
+                    None => None,
+                };
+                let done = beside.through(self.air.fence.GetCompletedValue());
+                for (k, texture) in into.iter().enumerate() {
+                    let (target, view) = &to[k];
+                    let over = over.as_ref().map(|(texture, format, bright)| Part { texture, format: *format, bright: *bright });
+                    let laid = Laid { under: Part { texture, ..laid.under }, over, ..*laid };
+                    barrier(&lays, target, Use::Home, Use::Target);
+                    barrier(&lays, texture, Use::Home, Use::Home);
+                    let slot = lists[1] + (between::MOST + 1 + k) * IN_THE_AIR;
+                    self.lay_with(&lays, slot, *view, (sizes.window, sizes.format), &laid, panes, done)?;
+                    barrier(&lays, target, Use::Target, Use::Home);
+                }
+            }
+            let (target, view) = &to[between];
+            barrier(list, target, Use::Home, Use::Target);
+            let done = beside.through(self.air.fence.GetCompletedValue());
+            self.lay_with(list, n, *view, (sizes.window, sizes.format), laid, panes, done)?;
+            barrier(list, target, Use::Target, Use::Home);
+            let read = if shot { for_a_file(&self.device, list, target, &mut self.whys) } else { None };
+            Ok((read, between + 1, lists))
         }
     }
 
@@ -566,7 +692,7 @@ impl State {
     fn behind(&self) -> bool {
         let next = self.apart.as_ref().and_then(|a| a.waiting.get(1));
         // SAFETY: a plain query.
-        next.is_some_and(|w| w.made <= unsafe { self.air.fence.GetCompletedValue() })
+        next.is_some_and(|w| w.made <= unsafe { self.finishes().GetCompletedValue() })
     }
 
     /// Shows a picture of the first frame that waits, which the card has made. With the last one the frame is over, whether that is shown or not.
@@ -617,7 +743,7 @@ impl State {
     /// Shows what still waits, of each frame the engine's own picture.
     fn flush(&mut self) -> Result<(), String> {
         while let Some(&Waiting { pictures, made, .. }) = self.first() {
-            self.air.wait(made)?;
+            wait(self.finishes(), made)?;
             self.show_waiting(pictures - 1)?;
         }
         Ok(())
@@ -850,6 +976,9 @@ struct Flight {
     pictures: Vec<Arc<Tex>>,
 }
 
+/// What is read back of a picture for a file.
+type Read = Option<(ID3D12Resource, D3D12_SUBRESOURCE_FOOTPRINT)>;
+
 /// Until the card has come to `n`.
 fn wait(fence: &ID3D12Fence, n: u64) -> Result<(), String> {
     // SAFETY: a fence of ours. (Without an event the call itself waits.)
@@ -863,6 +992,8 @@ fn wait(fence: &ID3D12Fence, n: u64) -> Result<(), String> {
 
 /// The present's lists on a queue.
 pub(super) struct Air {
+    /// Of the queue they run on.
+    kind: D3D12_COMMAND_LIST_TYPE,
     fence: ID3D12Fence,
     n: u64,
     all: Vec<Flight>,
@@ -870,9 +1001,13 @@ pub(super) struct Air {
 
 impl Air {
     pub(super) fn new(device: &ID3D12Device) -> Result<Air, String> {
+        Air::of(device, D3D12_COMMAND_LIST_TYPE_DIRECT)
+    }
+
+    fn of(device: &ID3D12Device, kind: D3D12_COMMAND_LIST_TYPE) -> Result<Air, String> {
         // SAFETY: a plain creation.
         let fence = unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.map_err(err("a fence for the present"))?;
-        Ok(Air { fence, n: 0, all: Vec::new() })
+        Ok(Air { kind, fence, n: 0, all: Vec::new() })
     }
 
     fn wait(&self, n: u64) -> Result<(), String> {
@@ -898,9 +1033,9 @@ impl Air {
                 // SAFETY: plain creations. (A new list is open; it is closed so that both kinds begin alike.)
                 let (allocator, list) = unsafe {
                     let allocator: ID3D12CommandAllocator =
-                        device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).map_err(err("memory for the present's list"))?;
+                        device.CreateCommandAllocator(self.kind).map_err(err("memory for the present's list"))?;
                     let list: ID3D12GraphicsCommandList =
-                        device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).map_err(err("the present's list"))?;
+                        device.CreateCommandList(0, self.kind, &allocator, None).map_err(err("the present's list"))?;
                     list.Close().map_err(err("the present's list"))?;
                     (allocator, list.cast::<ID3D12GraphicsCommandList7>().map_err(err("a list that knows barriers"))?)
                 };

@@ -361,18 +361,23 @@ fn build() -> &'static [u8; 32] {
     })
 }
 
-/// What goes into [`build`], to read: two of them beside each other show why bindings made by one process
-/// (`native.pack`'s) are not taken by another.
-pub(crate) fn settings() -> String {
-    use std::fmt::Write;
+/// Which translator this is, as [`settings`] begins. No card is asked for it.
+pub(crate) fn translator() -> String {
     let mut sources = blake3::Hasher::new();
     for source in larp_shader::sources().iter().copied().chain([include_str!("shader_cache.rs")]) {
         hash_source_normalized(&mut sources, source);
     }
+    format!("sources {}", &sources.finalize().to_hex()[..8])
+}
+
+/// What goes into [`build`], to read: two of them beside each other show why bindings made by one process
+/// (`native.pack`'s) are not taken by another.
+pub(crate) fn settings() -> String {
+    use std::fmt::Write;
     crate::descriptor::host::probe_view_limit();
     let mut out = format!(
-        "sources {} loops {} views {}/{} wave32 {} most {} float {:#x} amd {} nvidia {} fp16 {} passes {:#x}",
-        &sources.finalize().to_hex()[..8],
+        "{} loops {} views {}/{} wave32 {} most {} float {:#x} amd {} nvidia {} fp16 {} passes {:#x}",
+        translator(),
         larp_shader::emit::loop_limit(),
         larp_shader::emit::view_heap_limit(),
         larp_shader::emit::view_title_limit(),

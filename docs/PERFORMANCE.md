@@ -47,7 +47,7 @@ The 8 GB profile was tried on the 16 GB card with a limit of 7168 MB: it peaked 
 
 ## If you want exactly the game's own look
 
-Take *Original*, leave *Sun shadow sharpness* at 100 and *Draw distance* at 100 %. That is slower, but it is what the game asks for.
+Take *Original*, set *Sun shadow sharpness* to 100, leave *Draw distance* at 100 %. That is slower, but it is what the game asks for.
 
 ## Tried without a gain
 

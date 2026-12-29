@@ -1,5 +1,5 @@
 //! `Flamingo-Update.exe`: brings a Flamingo that is already there to this version. It carries the new programs behind its own end, puts them in place of the
-//! old ones and keeps the old ones in a folder beside them. Settings, saves, profiles and prepared shaders are never touched, and nothing is downloaded.
+//! old ones and keeps the old ones in a folder beside them. Settings, saves and profiles are never touched, and nothing is downloaded.
 //!
 //! `--pack FOLDER OUT` makes that file: this program with the files of `FOLDER` behind it (`BUILDING.md`).
 //! `--folder FLAMINGO --quiet` updates that folder without a question.
@@ -252,7 +252,7 @@ fn main() -> ExitCode {
     }
     let ask = Card {
         title: "Update the Flamingo in this folder?",
-        text: "Settings, saves and prepared shaders stay as they are. The old programs are kept in a folder beside the new ones.",
+        text: "Settings and saves stay as they are. The first start afterwards prepares the shaders again, which takes a while.",
         path: Some(&folder.display().to_string()),
         yes: "Update",
         no: Some("Cancel"),

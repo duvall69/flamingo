@@ -24,13 +24,13 @@ const detail = (values: string): Values => {
   return Object.fromEntries(detailKeys.map((key, index) => [key, list[index]]))
 }
 
-// Light and shadows never go below what the game itself has on the console: below that, shadows turn black and flicker. What a
+// Light, shadows and reflections never go below what the game itself has on the console: below that, shadows turn black and light on metal and floors flickers. What a
 // smaller card saves is the size of the picture, textures, distance and the detail of the rays' world.
 const profiles = [
   { id: 'gb-8', gb: 8, label: 'Essential', cards: 'RTX 4060 · RX 7600', height: 1080, mode: 'quality', textures: '1 level down', draw: '60%', density: '10%',
-    cleaner: 'quality', detail: detail('medium medium high high high medium medium low medium medium medium medium medium low off on medium medium 0.5 0.5 0.75 low') },
+    cleaner: 'quality', detail: detail('medium medium high high high medium medium medium medium medium medium medium medium low off on medium medium 0.5 0.5 0.75 low') },
   { id: 'gb-12', gb: 12, label: 'Balanced', cards: 'RTX 4070 · RX 7700 XT', height: 1440, mode: 'quality', textures: 'full', draw: '80%', density: '10%',
-    cleaner: 'quality', detail: detail('high medium high high high medium high low medium medium high high high low off on medium medium 0.75 0.75 0.75 low') },
+    cleaner: 'quality', detail: detail('high medium high high high medium high medium medium medium high high high low off on medium medium 0.75 0.75 0.75 low') },
   { id: 'gb-16', gb: 16, label: 'Original', cards: 'RTX 5060 Ti · RX 9060 XT', height: 1440, mode: 'quality', textures: 'full', draw: '100%', density: '10%',
     cleaner: 'performance', detail: detail('default default default default default default default default default default high high high default default default default default default default default default') },
   { id: 'gb-20', gb: 20, label: 'Ultra', cards: 'RTX 4090 · RX 7900 XTX', height: 2160, mode: 'quality', textures: 'full', draw: '100%', density: '50%',

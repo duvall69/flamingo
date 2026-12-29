@@ -135,6 +135,7 @@ options! {
     SMOOTHNESS("Smoothness") {
         "frame_generation" => row("Frame generation"),
         "frame_generator" => row("Frame generation type").when(|v| v("frame_generation") > 0.0),
+        "frame_generation_parallel" => row("Frame generation in parallel").when(|v| v("frame_generation") > 0.0),
         "reflex" => row("NVIDIA Reflex"),
         "frame_warp" => row("Reflex Frame Warp"),
     }

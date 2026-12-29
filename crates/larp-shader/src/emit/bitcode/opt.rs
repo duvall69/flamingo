@@ -64,6 +64,7 @@ use crate::emit::shader::{
 
 mod amd_branches;
 mod guarded;
+mod values;
 use amd_branches::AmdBranches;
 
 /// Dead-code elimination.
@@ -199,6 +200,7 @@ impl WaveUniform {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CseScope {
     AllCrossBlock,
+    LocalLaneMasks,
     NoFixedCrossBlock,
     LocalPressureOps,
     AllBlockLocal,
@@ -1829,6 +1831,12 @@ impl Module {
             && args.get(2).is_some_and(|&idx| self.int_k(idx).is_some())
     }
 
+    fn is_lane_mask(&self, i: u32) -> bool {
+        let inst = &self.insts[i as usize];
+        matches!(inst.op, Op::Bin(Bin::And | Bin::Or | Bin::Xor, ..))
+            && matches!(self.types[inst.ty.0 as usize], TypeDef::Int(1))
+    }
+
     fn is_pressure_local_op(&self, i: u32) -> bool {
         match &self.insts[i as usize].op {
             Op::Call(f, args) => {
@@ -2112,6 +2120,18 @@ impl Module {
         profile: crate::emit::by_hash::OptProfile,
         branches: AmdBranches,
     ) {
+        self.optimise_with_limits(passes, profile, branches, values::MIN_MERGED, values::MIN_SHARE);
+    }
+
+    /// Returns whether the module kept the shared value placement (`opt/values.rs`).
+    fn optimise_with_limits(
+        &mut self,
+        passes: u32,
+        profile: crate::emit::by_hash::OptProfile,
+        branches: AmdBranches,
+        least_merged: usize,
+        least_share: usize,
+    ) -> bool {
         if passes & DEAD != 0 {
             self.relax_class_products();
         }
@@ -2289,6 +2309,8 @@ impl Module {
             }
             self.narrow_raw_loads();
         }
+        // Placement ends with a merge that can expose another negated branch.
+        let placed = self.place_shared && self.place_shared_values(passes, cfg, least_merged, least_share);
         self.finish_control_flow(passes, branches);
         if passes & DEAD != 0 {
             if passes & REUSE != 0
@@ -2324,6 +2346,7 @@ impl Module {
             // declaration is invalid even when instruction DCE is disabled.
             self.drop_unused_functions();
         }
+        placed
     }
 
     fn finish_control_flow(&mut self, passes: u32, branches: AmdBranches) {
@@ -6004,7 +6027,8 @@ impl Module {
             | Op::Extract(..)
             | Op::Gep(..) => Effect::Pure,
             Op::Load(p) => {
-                // A constant table reads the same whatever is stored.
+                // A constant table reads the same whatever is stored. (Not a thread's own
+                // variable, `Module::private_global`: a load after its store reads what was stored.)
                 let base = match *p {
                     V::Inst(g) => match &self.insts[g as usize].op {
                         Op::Gep(_, base, _) => *base,
@@ -6013,7 +6037,7 @@ impl Module {
                     _ => *p,
                 };
                 match base {
-                    V::Global(g) if self.globals[g as usize].init.is_some() => Effect::Pure,
+                    V::Global(g) if self.globals[g as usize].init.is_some() && !self.globals[g as usize].private => Effect::Pure,
                     _ => Effect::Reads,
                 }
             }
@@ -7269,6 +7293,7 @@ impl Module {
                     };
                     let keep_local = match cfg.cse {
                         CseScope::AllCrossBlock => false,
+                        CseScope::LocalLaneMasks => self.is_lane_mask(i),
                         CseScope::NoFixedCrossBlock => {
                             class == Effect::Reads || self.is_host_table_or_extract(i)
                         }
@@ -16134,15 +16159,15 @@ mod pr3145_tests {
     use super::*;
 
     /// `main` with one block and a function of each kind of effect.
-    struct Kit {
-        m: Module,
-        b: usize,
-        pure: V,
-        reads: V,
-        writes: V,
+    pub(super) struct Kit {
+        pub(super) m: Module,
+        pub(super) b: usize,
+        pub(super) pure: V,
+        pub(super) reads: V,
+        pub(super) writes: V,
     }
 
-    fn kit() -> Kit {
+    pub(super) fn kit() -> Kit {
         let mut m = Module::default();
         let i32t = m.int(32);
         let void = m.void();

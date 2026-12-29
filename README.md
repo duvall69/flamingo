@@ -24,8 +24,8 @@ Both are on the [releases page](https://github.com/duvall69/flamingo/releases/la
 
 | File | For whom |
 |---|---|
-| `Flamingo-1.0.1-win64.zip` | **New here:** the complete Flamingo. Go on with [Installing](#installing-step-by-step). |
-| `Flamingo-1.0.1-Update.exe` | **You already have 1.0.0:** only the update. See [Updating](#updating). |
+| `Flamingo-1.0.2-win64.zip` | **New here:** the complete Flamingo. Go on with [Installing](#installing-step-by-step). |
+| `Flamingo-1.0.2-Update.exe` | **You already have 1.0.0 or 1.0.1:** only the update. See [Updating](#updating). |
 
 ## What it does
 
@@ -84,10 +84,10 @@ To remove Flamingo, delete its folder. Your saves are in `data` inside it: copy 
 ## Updating
 
 1. Close the game and the launcher.
-2. Open `Flamingo-1.0.1-Update.exe`. If it lies in the Flamingo folder it finds it by itself; otherwise it asks where that folder is.
+2. Open `Flamingo-1.0.2-Update.exe`. If it lies in the Flamingo folder it finds it by itself; otherwise it asks where that folder is.
 3. Say *Yes*. It takes a few seconds.
 
-Settings, saves, profiles and prepared shaders stay as they are. The old programs are kept in the folder `before-1.0.1`; to go back, copy them over the new ones. The updater downloads nothing. Windows may say it does not know it, because it is not signed.
+Settings, saves and profiles stay as they are. The first start after the update prepares the shaders again, from your own copy of the game: let it finish, it happens once. The old programs are kept in the folder `before-1.0.2`; to go back, copy them over the new ones. The updater downloads nothing. Windows may say it does not know it, because it is not signed.
 
 ## How fast it is
 
