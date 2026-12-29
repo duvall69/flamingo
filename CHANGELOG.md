@@ -2,21 +2,28 @@
 
 ## 1.0.2
 
-Who has 1.0.0 or 1.0.1 needs only `Flamingo-1.0.2-Update.exe`. **The first start afterwards prepares the shaders again**, from your own copy of the game, because the translator got better. It takes a while, once. Settings and saves stay.
+**More frames per second on Radeon cards, steadier shadows, and no more trails behind the car.**
+
+### Before you update
+
+- You already have 1.0.0 or 1.0.1? `Flamingo-1.0.2-Update.exe` is all you need. Your settings and saves stay.
+- **The first start takes longer, once.** The translator got better, so Flamingo prepares the shaders again from your own copy of the game.
 
 ### Faster
-- On Radeon cards, shaders take less work: sums that sibling branches repeat are made once, loops leave through their own exit, and views that need not be coherent are not. Nine heavy shaders are shorter on top of that, with the same result bit for bit.
-- The two shaders that gather the bounced light take about a quarter less time (0.92 to 0.67 ms and 0.96 to 0.73 ms in a test on the RX 9060 XT). It is a rule in the translator, so every PC gets it from its own copy of the game.
-- What the card hands back to the processor goes over the card's copy engine, beside the drawing.
-- *Frame generation in parallel* (`F10`, off by default), for FSR: the generated pictures are made while the next frame is drawn.
 
-On the RX 9060 XT these and the shadow defaults below went together with 3 to 7 more frames a second than on 26 December, before frame generation. Those were different drives through the city, so take it as a direction, not as a benchmark.
+- **Lighter shaders on Radeon cards.** The translator leaves out work that was done twice or was not needed.
+- **Bounced light costs about a quarter less.** Its two shaders went from 0.92 to 0.67 ms and from 0.96 to 0.73 ms in a test on the RX 9060 XT.
+- **FSR frame generation now runs in parallel, on by default.** The card makes the extra frames while it draws the next one, instead of stopping for them. It gave about 1 FPS more in a heavy scene. To turn it off: `F10`, *Frame generation in parallel*.
+- **Less waiting between the graphics card and the processor.** Data going back to the processor is copied while the card keeps drawing.
 
-### Picture
-- Frame generation with FSR 4: the car's shadow and lower edge no longer leave trails on the road.
-- **Distant shadows** are now blended by the game itself instead of cleaned by Ray Regeneration: firmer and steadier. The switch is still in `F10`.
-- **Sun shadow sharpness** is 200 by default. 100 is the game's own.
-- The profiles *Essential* and *Balanced* keep reflections at medium: below that, light on metal and floors flickers.
+On the author's PC (RX 9060 XT), 1.0.2 ran 3 to 7 FPS faster than the version of 26 December, before frame generation. These were different drives through the city, not a benchmark, and part of it comes from the new shadow settings below.
+
+### Better picture
+
+- **No more trails under and behind the car** with FSR 4 frame generation.
+- **Distant shadows are firmer and steadier.** The game now blends them itself. The old way is still in `F10`.
+- **Sharper sun shadows** by default: 200 instead of the game's 100.
+- **Less flickering light on metal and floors** in the *Essential* and *Balanced* profiles, which now keep reflections at medium.
 
 ## 1.0.1
 

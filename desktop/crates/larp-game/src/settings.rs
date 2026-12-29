@@ -164,7 +164,7 @@ impl Target {
             Target::FrameWarp => Some("off"),
             Target::FrameGeneration => Some("off"),
             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
-            Target::FrameGenerationParallel => Some("off"),
+            Target::FrameGenerationParallel => Some("on"),
             Target::TextureDetail => Some("full"),
             Target::SunShadowSharpness => Some("200"),
             Target::FirstPerson => Some("off"),

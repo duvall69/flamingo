@@ -145,7 +145,7 @@ pub(crate) fn generate(count: Option<f64>) {
     COUNT.store(count.unwrap_or(0.0) as u32, Relaxed);
 }
 /// They are made on a compute queue, while the engine draws its next frame (`frame_generation_parallel`).
-static BESIDE: AtomicBool = AtomicBool::new(false);
+static BESIDE: AtomicBool = AtomicBool::new(true);
 
 pub(crate) fn beside(on: bool) {
     BESIDE.store(on, Relaxed);

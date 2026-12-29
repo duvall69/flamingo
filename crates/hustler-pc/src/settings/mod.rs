@@ -312,7 +312,7 @@ fn tell(o: &Opt) {
             crate::render::fsrfg::generate(value);
         }
         Target::FrameGenerator => crate::render::fsrfg::whose(value),
-        Target::FrameGenerationParallel => crate::render::fsrfg::beside(value == Some(1.0)),
+        Target::FrameGenerationParallel => crate::render::fsrfg::beside(value != Some(0.0)),
         Target::Reflex => streamline::hold_back(value),
         Target::Upscaler => {
             let who = upscaler(value.or(usual_upscaler())).unwrap_or_else(|why| {
