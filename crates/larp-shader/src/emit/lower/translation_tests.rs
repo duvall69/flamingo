@@ -417,7 +417,7 @@ fn ieee_mul_changes_a_dynamic_legacy_multiply_only_when_asked() {
     assert_eq!(legacy_on, plain_on, "the legacy multiply is the plain product");
 }
 
-/// 0 times infinity is 0 in a denoiser, the final gather and a decal, where a product of two reads is the card's own in any other program;
+/// 0 times infinity is 0 in a denoiser and a decal, where a product of two reads is the card's own in any other program;
 /// and nothing there is marked `fast`. (`by_hash::FINITE_PRODUCTS`.)
 #[test]
 fn the_products_of_the_denoisers_stay_finite() {
@@ -437,11 +437,12 @@ fn the_products_of_the_denoisers_stay_finite() {
         });
         (compares, fast)
     };
-    for hash in [0, 0x2dc3_64df_5d32_78b9] {
+    // the final gathers too, whose guards cost a quarter of their time and keep nothing out (`by_hash::PLAIN_GATHERS`)
+    for hash in [0, 0x2dc3_64df_5d32_78b9, 0x2dc3_64df_5d32_78b8, 0x940c_2635_dc13_12f4] {
         assert_eq!(of(hash, legacy), of(0, plain), "{hash:016x}");
         assert_eq!(kept(&of(hash, legacy)), (0, 1), "{hash:016x}");
     }
-    for hash in [0x0ea6_fac3_8d09_6770, 0x2dc3_64df_5d32_78b8, 0xb968_8048_2a17_f632] {
+    for hash in [0x0ea6_fac3_8d09_6770, 0x3e55_d5ea_47db_cfb1, 0xb968_8048_2a17_f632] {
         assert_eq!(kept(&of(hash, legacy)), (2, 0), "{hash:016x}");
         assert_eq!(kept(&of(hash, plain)), (0, 0), "{hash:016x}");
     }

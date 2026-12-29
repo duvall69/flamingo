@@ -703,6 +703,15 @@ const SHADOW_ATLAS_LAYOUT: &[u64] = &[
 /// The list is `prior-base`'s (`SOUND_LEGACY_MULS`), which found them one by one.
 const FINITE_PRODUCTS: &[u64] = include!("by_hash/finite_products.rs");
 
+/// The two programs of [`FINITE_PRODUCTS`] that gather the bounced light from its probes take the card's own products and sums all the same, on every
+/// card: a guard round each of some three hundred products cost a quarter of their time (0.92 and 0.96 ms against 0.68 and 0.73 on an RX 9060 XT, at
+/// 1712 x 960). Fed probes, reflections and depths that are infinite, no numbers or 0, neither writes one broken pixel more than with the guards, and
+/// on a sound picture some five pixels in a million differ, by the order of their sums alone.
+const PLAIN_GATHERS: &[u64] = &[
+    0x2dc3_64df_5d32_78b8, // FinalGather_0_1_1_0
+    0x940c_2635_dc13_12f4, // FinalGather_1_1_1_0
+];
+
 /// Two decal programs whose roots stay finite, and the second one's reciprocals too: a root of 0, of less or of infinity gives 0, and so does one
 /// over them. Both make lengths and ratios from depth and normals that may be 0 or missing, and what is then no number goes into the tiles or the
 /// surface and stays there. (On `prior-base`: `DECAL_FINITE_MATH`.)
@@ -776,6 +785,8 @@ pub(super) struct Lowering {
     pub shadow_atlas: bool,
     /// [`FINITE_PRODUCTS`].
     pub finite_products: bool,
+    /// [`PLAIN_GATHERS`].
+    pub plain_gather: bool,
     /// [`FINITE_DECALS`].
     pub finite_decal: Option<FiniteDecal>,
     /// [`WATER_COLUMNS`].
@@ -807,6 +818,7 @@ pub(super) fn lowering_of(h: u64) -> Lowering {
         uint_buffer: classifier_flags(h, classifier_uint()),
         shadow_atlas: SHADOW_ATLAS_LAYOUT.contains(&h),
         finite_products: FINITE_PRODUCTS.contains(&h),
+        plain_gather: PLAIN_GATHERS.contains(&h),
         finite_decal: FINITE_DECALS.iter().find(|e| e.0 == h).map(|e| e.1),
         water_columns: h == WATER_COLUMNS,
         own_floats: OWN_FLOATS.contains(&h),
@@ -869,6 +881,7 @@ thread_local! {
             uint_buffer: None,
             shadow_atlas: false,
             finite_products: false,
+            plain_gather: false,
             finite_decal: None,
             water_columns: false,
             own_floats: false,
@@ -1068,7 +1081,7 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     if l != Lowering::default() {
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
-            bounded_scalar_reads, rounded_points, local_wave_body, uint_buffer, shadow_atlas, finite_products, finite_decal,
+            bounded_scalar_reads, rounded_points, local_wave_body, uint_buffer, shadow_atlas, finite_products, plain_gather, finite_decal,
             water_columns, own_floats, lists_of_16,
         } = l;
         f.u64(4);
@@ -1123,6 +1136,9 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         }
         if lists_of_16 {
             f.u64(24);
+        }
+        if plain_gather {
+            f.u64(25);
         }
         any = true;
     }

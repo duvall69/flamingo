@@ -6,10 +6,11 @@ Who has 1.0.0 or 1.0.1 needs only `Flamingo-1.0.2-Update.exe`. **The first start
 
 ### Faster
 - On Radeon cards, shaders take less work: sums that sibling branches repeat are made once, loops leave through their own exit, and views that need not be coherent are not. Nine heavy shaders are shorter on top of that, with the same result bit for bit.
+- The two shaders that gather the bounced light take about a quarter less time (0.92 to 0.67 ms and 0.96 to 0.73 ms in a test on the RX 9060 XT). It is a rule in the translator, so every PC gets it from its own copy of the game.
 - What the card hands back to the processor goes over the card's copy engine, beside the drawing.
 - *Frame generation in parallel* (`F10`, off by default), for FSR: the generated pictures are made while the next frame is drawn.
 
-On the RX 9060 XT these and the shadow defaults below went together with 3 to 7 more frames a second than on 26 December, before frame generation. Those were different drives through the city, so take it as a direction, not as a benchmark. That PC also has two light shaders that were rewritten by hand; they are not in this version, because their text comes from the game's own.
+On the RX 9060 XT these and the shadow defaults below went together with 3 to 7 more frames a second than on 26 December, before frame generation. Those were different drives through the city, so take it as a direction, not as a benchmark.
 
 ### Picture
 - Frame generation with FSR 4: the car's shadow and lower edge no longer leave trails on the road.

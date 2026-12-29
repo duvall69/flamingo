@@ -699,7 +699,15 @@ pub fn shader_opt() -> u32 {
         passes.radeon
     };
     // Outside a translation (the caches' keys) this is every program's mask; the few it is not for have a mark in their own rules.
-    if by_hash::current_lowering().finite_products { mask & !SPREADS_NO_NUMBERS } else { mask }
+    let rules = by_hash::current_lowering();
+    if rules.plain_gather {
+        // (what the switches ask of any card still holds)
+        mask | passes.other & (FAST_FP | FAST_MUL_LEGACY)
+    } else if rules.finite_products {
+        mask & !SPREADS_NO_NUMBERS
+    } else {
+        mask
+    }
 }
 
 /// The passes that take what is read for finite: what Radeons before the RX 9000 go without by default, and `by_hash::FINITE_PRODUCTS` on every card.
